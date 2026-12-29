@@ -14,6 +14,21 @@ function pcm16ToFloat32(buffer) {
   return output;
 }
 
+function resampleFloat32(input, fromRate, toRate) {
+  if (fromRate === toRate) return input;
+  const ratio = fromRate / toRate;
+  const outputLength = Math.max(1, Math.round(input.length / ratio));
+  const output = new Float32Array(outputLength);
+  for (let i = 0; i < outputLength; i++) {
+    const position = i * ratio;
+    const left = Math.floor(position);
+    const right = Math.min(left + 1, input.length - 1);
+    const fraction = position - left;
+    output[i] = input[left] * (1 - fraction) + input[right] * fraction;
+  }
+  return output;
+}
+
 function floatToPcm16(float32) {
   const output = new Int16Array(float32.length);
   for (let i = 0; i < float32.length; i++) {
@@ -112,7 +127,12 @@ export default function App() {
       processor.onaudioprocess = (event) => {
         const ws = wsRef.current;
         if (ws?.readyState !== WebSocket.OPEN) return;
-        const pcm = floatToPcm16(event.inputBuffer.getChannelData(0));
+        const samples16k = resampleFloat32(
+          event.inputBuffer.getChannelData(0),
+          context.sampleRate,
+          16000
+        );
+        const pcm = floatToPcm16(samples16k);
         ws.send(pcm);
       };
       source.connect(processor);
@@ -278,7 +298,7 @@ export default function App() {
             <div className="mode-row">
               <button className={mode === "voice" ? "mode active" : "mode"} onClick={async () => { setMode("voice"); if (!micRef.current && wsRef.current?.readyState === WebSocket.OPEN) await startMic(); }}><Radio size={16}/> Voice</button>
               <button className={mode === "text" ? "mode active" : "mode"} onClick={() => { setMode("text"); stopMic(); }}><Keyboard size={16}/> Text</button>
-              <button className="mode interrupt" onClick={stopPlayback}><Volume2 size={16}/> Interrupt audio</button>
+              <button className="mode interrupt" onClick={() => { stopPlayback(); wsRef.current?.send(JSON.stringify({ type: "interrupt" })); }}><Volume2 size={16}/> Interrupt audio</button>
             </div>
           </div>
           <div className="panel answer-panel">
