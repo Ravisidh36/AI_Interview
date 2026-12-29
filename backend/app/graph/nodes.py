@@ -19,6 +19,14 @@ def build_nodes(intelligence: InterviewIntelligence, settings: Any) -> dict[str,
                 "finish_reason": reason,
                 "ended_early": reason == "time_limit",
             }
+        if int(state.get("primary_questions_asked", 0)) >= int(
+            state.get("max_primary_questions", 10)
+        ):
+            return {
+                "next_action": "finish",
+                "interview_status": "completed",
+                "finish_reason": "primary_question_limit",
+            }
 
         questions = state.get("planned_questions") or []
         index = int(state.get("plan_index", 0))
