@@ -11,14 +11,8 @@ def elapsed_seconds(state: dict[str, Any]) -> float:
     return max(0.0, time.time() - float(started_at))
 
 
-def limit_reached(state: dict[str, Any]) -> str | None:
-    if elapsed_seconds(state) >= int(state.get("max_duration_seconds", 900)):
-        return "time_limit"
-    if int(state.get("primary_questions_asked", 0)) >= int(
-        state.get("max_primary_questions", 10)
-    ) and int(state.get("followups_for_current", 0)) == 0:
-        return "primary_question_limit"
-    return None
+def time_limit_reached(state: dict[str, Any]) -> bool:
+    return elapsed_seconds(state) >= int(state.get("max_duration_seconds", 900))
 
 
 def route_entry(state: dict[str, Any]) -> str:
@@ -29,8 +23,9 @@ def route_entry(state: dict[str, Any]) -> str:
 
 
 def route_after_evaluation(state: dict[str, Any]) -> str:
-    reason = limit_reached(state)
-    if reason:
+    # The primary-question cap must not suppress follow-ups on the final
+    # permitted primary question. It is checked when selecting the next primary.
+    if time_limit_reached(state):
         return "finish"
 
     evaluation = state.get("latest_evaluation") or {}
