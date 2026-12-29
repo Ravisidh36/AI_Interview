@@ -1,25 +1,27 @@
 """FastAPI application entry point."""
+"""FastAPI application entry point."""
+
 from pathlib import Path
 from dotenv import load_dotenv
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-load_dotenv(BACKEND_ROOT / ".env", override=True)
-from contextlib import asynccontextmanager
+ENV_FILE = BACKEND_ROOT / ".env"
 
-from dotenv import load_dotenv
+load_dotenv(ENV_FILE, override=True)
+
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.config import get_settings
 from app.database.base import build_engine, build_session_factory
 from app.database.session import Base
 from app.api.interviews import router as interview_router
+from app.api.interview_runtime import router as interview_runtime_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Initialize application resources on startup and release them on shutdown."""
 
-    # Load environment variables from .env
-    load_dotenv()
 
     # Read application configuration
     settings = get_settings()
@@ -51,7 +53,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(interview_router)
-
+app.include_router(interview_runtime_router)
 @app.get("/")
 def home():
     return {

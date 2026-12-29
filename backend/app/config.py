@@ -52,7 +52,7 @@ class Settings:
 
     gemini_api_key: str | None = None
     llm_provider: str = "auto"  
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_live_model: str = "gemini-live-1"
     gemini_voice_name: str = "Puck"
     gemini_timeout_seconds: float = 45.0
