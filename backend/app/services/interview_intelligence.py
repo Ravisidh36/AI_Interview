@@ -3,7 +3,7 @@ from typing import Any
 from app.agents.supervisor import SupervisorAgent
 from app.llm.provider import LLMProvider
 from app.schemas.llm import AnswerEvaluation, GeneratedQuestion
-
+from app.services.evaluation_validator import validate_evaluation
 
 def _truncate(value: Any, limit: int) -> str:
     return str(value or "")[:limit]
@@ -223,33 +223,4 @@ def evaluation_to_record(
     evaluation: AnswerEvaluation,
     answer_text: str,
 ) -> dict[str, Any]:
-    """Convert AI evaluation into a record with verified evidence."""
-
-    verified_evidence = []
-
-    for item in evaluation.evidence:
-        quote = item.quote.strip()
-
-        if quote and quote in answer_text:
-            verified_evidence.append({
-                "quote": quote,
-                "supports": item.supports[:200],
-            })
-
-        if len(verified_evidence) == 4:
-            break
-
-    scores = evaluation.scores.model_dump()
-    average_score = round(sum(scores.values()) / len(scores), 2)
-
-    return {
-        "demonstrated_concepts": evaluation.demonstrated_concepts[:10],
-        "unclear_concepts": evaluation.unclear_concepts[:10],
-        "evidence": verified_evidence,
-        "feedback": evaluation.feedback[:600],
-        "scores": scores,
-        "average_score": average_score,
-        "followup_areas": evaluation.followup_areas[:3],
-        "answer_quality": evaluation.answer_quality,
-        "followup_useful": evaluation.followup_useful,
-    }
+    return validate_evaluation(evaluation, answer_text)
