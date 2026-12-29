@@ -88,6 +88,7 @@ class InterviewRuntime:
             "topic": question.topic or "",
             "rationale": question.rationale or "",
             "question_type": question.question_type,
+            "specialist": question.domain,
             "sequence_number": question.sequence_number,
         }
 
@@ -265,6 +266,7 @@ class InterviewRuntime:
 
         interview.total_questions_asked = question.sequence_number
         interview.current_domain = question.domain
+        interview.current_agent = data.get("specialist") or "general"
 
         if question.question_type == "primary":
             interview.primary_questions_asked += 1

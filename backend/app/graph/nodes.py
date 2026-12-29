@@ -16,9 +16,8 @@ def build_nodes(
 ) -> dict[str, Any]:
 
     async def next_question(state: dict[str, Any]) -> dict[str, Any]:
-        """Generate the next primary question from the interview plan."""
+        """Generate the next primary question using the selected specialist."""
 
-        # Hard duration limit.
         if time_limit_reached(state):
             return {
                 "current_question": {},
@@ -28,7 +27,6 @@ def build_nodes(
                 "ended_early": True,
             }
 
-        # Maximum primary question limit.
         if int(state.get("primary_questions_asked", 0)) >= int(
             state.get("max_primary_questions", 10)
         ):
@@ -39,7 +37,6 @@ def build_nodes(
                 "finish_reason": "primary_question_limit",
             }
 
-        # Get the next planned topic.
         questions = state.get("planned_questions") or []
         index = int(state.get("plan_index", 0))
 
@@ -56,7 +53,14 @@ def build_nodes(
         domain = str(plan_item.get("domain") or "general")
         topic = str(plan_item.get("topic") or domain)
 
-        # Generate an actual interview question using the LLM.
+        # Supervisor deterministically selects the appropriate specialist.
+        agent = intelligence.select_specialist(
+            domain=domain,
+            topic=topic,
+            role=state.get("role", ""),
+            job_description=state.get("job_description", ""),
+        )
+
         generated = await intelligence.generate_question(
             role=state["role"],
             job_description=state["job_description"],
@@ -76,6 +80,7 @@ def build_nodes(
             "sequence_number": int(
                 state.get("total_questions_asked", 0)
             ) + 1,
+            "specialist": agent.key,
         }
 
         history = list(state.get("conversation_history") or [])
@@ -101,7 +106,7 @@ def build_nodes(
         }
 
     async def evaluate_answer(state: dict[str, Any]) -> dict[str, Any]:
-        """Evaluate the candidate's answer using the LLM."""
+        """Evaluate the answer using the specialist responsible for the topic."""
 
         answer = str(state.get("answer_text") or "").strip()
 
@@ -112,15 +117,17 @@ def build_nodes(
                 "Answer exceeds the configured character limit."
             )
 
+        current_question = state.get("current_question") or {}
+
+        # The intelligence service routes evaluation to the same specialist.
         evaluation = await intelligence.evaluate_answer(
             role=state["role"],
             job_description=state["job_description"],
-            question=state.get("current_question") or {},
+            question=current_question,
             answer_text=answer,
             history=state.get("conversation_history") or [],
         )
 
-        # Validate and normalize the evaluation.
         record = evaluation_to_record(evaluation, answer)
 
         history = list(state.get("conversation_history") or [])
@@ -131,7 +138,7 @@ def build_nodes(
 
         evaluations = list(state.get("evaluations") or [])
         evaluations.append({
-            "question": state.get("current_question") or {},
+            "question": current_question,
             "answer": answer,
             **record,
         })
@@ -145,25 +152,34 @@ def build_nodes(
         }
 
     async def followup_question(state: dict[str, Any]) -> dict[str, Any]:
-        """Generate a contextual follow-up based on the candidate's answer."""
+        """Generate a follow-up using the original question's specialist."""
 
         from app.schemas.llm import AnswerEvaluation
 
         evaluation_data = state.get("latest_evaluation") or {}
-
-        # Revalidate the evaluation before passing it to the intelligence layer.
         evaluation = AnswerEvaluation.model_validate(evaluation_data)
+
+        previous = state.get("current_question") or {}
+
+        # Keep follow-up routing consistent with the original question.
+        agent = intelligence.select_specialist(
+            domain=previous.get(
+                "domain",
+                state.get("current_domain", ""),
+            ),
+            topic=previous.get("topic", ""),
+            role=state.get("role", ""),
+            job_description=state.get("job_description", ""),
+        )
 
         generated = await intelligence.generate_followup(
             role=state["role"],
             job_description=state["job_description"],
-            question=state.get("current_question") or {},
+            question=previous,
             answer_text=str(state.get("latest_answer") or ""),
             evaluation=evaluation,
             history=state.get("conversation_history") or [],
         )
-
-        previous = state.get("current_question") or {}
 
         question = {
             "question_text": generated.question_text,
@@ -178,6 +194,7 @@ def build_nodes(
             "sequence_number": int(
                 state.get("total_questions_asked", 0)
             ) + 1,
+            "specialist": agent.key,
         }
 
         history = list(state.get("conversation_history") or [])
@@ -202,10 +219,9 @@ def build_nodes(
         }
 
     def skip_current(state: dict[str, Any]) -> dict[str, Any]:
-        """Record a skipped question in conversation history."""
+        """Record a skipped question."""
 
         history = list(state.get("conversation_history") or [])
-
         history.append({
             "speaker": "system",
             "message": "Candidate skipped the question.",
@@ -217,7 +233,7 @@ def build_nodes(
         }
 
     def finish(state: dict[str, Any]) -> dict[str, Any]:
-        """Terminate the interview without retaining a stale question."""
+        """Terminate the interview."""
 
         return {
             "current_question": {},
