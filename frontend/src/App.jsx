@@ -276,7 +276,7 @@ export default function App() {
               <span>{mode === "voice" ? "Speak naturally. Your answer will appear below." : "Type your answer in the box."}</span>
             </div>
             <div className="mode-row">
-              <button className={mode === "voice" ? "mode active" : "mode"} onClick={() => setMode("voice")}><Radio size={16}/> Voice</button>
+              <button className={mode === "voice" ? "mode active" : "mode"} onClick={async () => { setMode("voice"); if (!micRef.current && wsRef.current?.readyState === WebSocket.OPEN) await startMic(); }}><Radio size={16}/> Voice</button>
               <button className={mode === "text" ? "mode active" : "mode"} onClick={() => { setMode("text"); stopMic(); }}><Keyboard size={16}/> Text</button>
               <button className="mode interrupt" onClick={stopPlayback}><Volume2 size={16}/> Interrupt audio</button>
             </div>
