@@ -1,11 +1,52 @@
+"""FastAPI application entry point."""
 
+from contextlib import asynccontextmanager
+
+from dotenv import load_dotenv
 from fastapi import FastAPI
+
+from app.config import get_settings
+from app.database.base import build_engine, build_session_factory
+from app.database.session import Base
+from app.api.interviews import router as interview_router
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Initialize application resources on startup and release them on shutdown."""
+
+    # Load environment variables from .env
+    load_dotenv()
+
+    # Read application configuration
+    settings = get_settings()
+
+    # Create required directories
+    settings.ensure_directories()
+
+    # Create database engine
+    engine = build_engine(settings.database_url)
+
+    try:
+        # Create database tables if they do not exist
+        Base.metadata.create_all(bind=engine)
+
+        # Make the session factory available to API endpoints
+        app.state.engine = engine
+        app.state.session_factory = build_session_factory(engine)
+
+        yield
+
+    finally:
+        # Release database connections when the server shuts down
+        engine.dispose()
+
 
 app = FastAPI(
     title="Adaptive AI Interviewer",
-    version="0.1.0"
+    version="0.1.0",
+    lifespan=lifespan,
 )
-
+app.include_router(interview_router)
 
 @app.get("/")
 def home():
