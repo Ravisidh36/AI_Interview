@@ -78,6 +78,9 @@ async def voice_gateway(websocket: WebSocket, interview_id: str):
                         if text:
                             speaking_prompt = True
                             await live.speak(text)
+                    elif event_type == "interrupt":
+                        speaking_prompt = False
+                        await websocket.send_json({"type": "interrupted"})
                     elif event_type == "ping":
                         await websocket.send_json({"type": "pong"})
                     elif event_type == "stop":
