@@ -1,14 +1,17 @@
 
 import asyncio
 import logging
-from typing import Any, TypeVar
+from typing import TypeVar
 
 from google import genai
 from google.genai import types
+from google.genai import errors as genai_errors
 from pydantic import BaseModel
 
 from app.errors import (
+    LLMCredentialsError,
     LLMNotConfiguredError,
+    LLMRateLimitError,
     LLMResponseError,
     LLMTimeoutError,
     LLMUnavailableError,
@@ -64,20 +67,39 @@ class GeminiProvider(LLMProvider):
                 "Gemini took too long to respond. Please retry."
             ) from exc
 
-        except Exception as exc:
-            logger.exception("Gemini request failed for task=%s", task)
-
+        except genai_errors.ClientError as exc:
             status_code = getattr(exc, "code", None)
+
+            logger.error(
+                "Gemini client error: task=%s status=%s message=%s",
+                task,
+                status_code,
+                str(exc),
+            )
+
             if status_code in (401, 403):
-                raise LLMNotConfiguredError() from exc
+                raise LLMCredentialsError() from exc
+
+            if status_code == 429:
+                raise LLMRateLimitError() from exc
 
             raise LLMUnavailableError(
-                "Gemini is currently unavailable. Please retry."
+                "Gemini rejected the request. Check the request configuration."
             ) from exc
+
+        except Exception as exc:
+            logger.exception(
+                "Unexpected Gemini failure: task=%s type=%s",
+                task,
+                type(exc).__name__,
+            )
+            raise LLMUnavailableError() from exc
 
         raw = getattr(response, "text", None)
 
         if not raw:
-            raise LLMResponseError("Gemini returned an empty response.")
+            raise LLMResponseError(
+                "Gemini returned an empty response."
+            )
 
         return parse_structured(raw, schema)
