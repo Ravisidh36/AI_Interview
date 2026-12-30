@@ -133,6 +133,7 @@ def get_interview_report(
             "question": question.question_text,
             "answer": answer.answer_text,
             "domain": evaluation.domain,
+            "question_type": question.question_type,
             "scores": evaluation.scores or {},
             "average_score": evaluation.average_score or 0.0,
             "feedback": evaluation.feedback or "",
@@ -141,8 +142,9 @@ def get_interview_report(
             "answer_quality": evaluation.answer_quality,
         })
 
+    primary_evaluations = [item for item in evaluations if item.get("question_type") == "primary"]
     domain_buckets = {}
-    for item in evaluations:
+    for item in primary_evaluations:
         bucket = domain_buckets.setdefault(item["domain"] or "general", {"total": 0.0, "count": 0})
         bucket["total"] += float(item["average_score"] or 0)
         bucket["count"] += 1
@@ -155,7 +157,7 @@ def get_interview_report(
         if item["average_score"] < 3.5:
             concepts = sorted({
                 concept
-                for evaluation in evaluations
+                for evaluation in primary_evaluations
                 if (evaluation["domain"] or "general") == item["domain"]
                 for concept in (evaluation["unclear_concepts"] or [])
             })
