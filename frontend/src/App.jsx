@@ -301,6 +301,22 @@ export default function App() {
     }
   };
 
+  const resetForNewInterview = () => {
+    stopListening();
+    window.speechSynthesis?.cancel();
+    setInterviewId("");
+    setQuestion(null);
+    setAnswer("");
+    setTranscript([]);
+    setStatus("idle");
+    setReport(null);
+    setTechnicalTerms([]);
+    setError("");
+    setResumeFile(null);
+    setJobDescription("");
+    setSetupStep("");
+  };
+
   const endInterview = async () => {
     if (!interviewId.trim()) return;
     setBusy(true);
@@ -416,6 +432,7 @@ export default function App() {
               ))}
             </>
           ) : <p>Loading your evaluation report…</p>}
+          <button className="primary new-interview-button" onClick={resetForNewInterview}>Start another interview <span>→</span></button>
         </section>
       )}
       {error && <div className="error"><AlertCircle size={17}/>{error}<button onClick={() => setError("")}>Dismiss</button></div>}
