@@ -25,7 +25,7 @@ class InterviewPlanner:
         jd_analysis: dict[str, Any],
         candidate_match: dict[str, Any],
         profile: Any,
-        total_questions: int = 12,
+        total_questions: int = 6,
     ) -> dict[str, Any]:
 
         domains = jd_analysis["domains"]
