@@ -29,6 +29,47 @@ from app.services.interview_planner import interview_planner
 
 router = APIRouter(prefix="/api/interviews", tags=["Interviews"])
 
+@router.get("/history")
+def get_interview_history(
+    limit: int = 20,
+    db: Session = Depends(get_db),
+):
+    """Return recent completed interviews for the candidate history view."""
+    from app.database.session import Answer, Evaluation, Question
+
+    safe_limit = max(1, min(limit, 50))
+    sessions = (
+        db.query(Interview)
+        .filter(Interview.status == InterviewStatus.COMPLETED)
+        .order_by(Interview.created_at.desc())
+        .limit(safe_limit)
+        .all()
+    )
+    history = []
+    for interview in sessions:
+        rows = (
+            db.query(Evaluation, Answer, Question)
+            .join(Answer, Evaluation.answer_id == Answer.id)
+            .join(Question, Answer.question_id == Question.id)
+            .filter(Evaluation.session_id == interview.id, Question.question_type == "primary")
+            .all()
+        )
+        scores = [float(evaluation.average_score or 0) for evaluation, _, _ in rows]
+        primary_questions = [q for q in interview.questions if q.question_type == "primary"]
+        answered = sum(1 for q in primary_questions if q.status == "answered")
+        planned = min(6, max(int(interview.primary_questions_planned or 0), len(primary_questions)))
+        history.append({
+            "interview_id": interview.id,
+            "role": interview.role,
+            "created_at": interview.created_at.isoformat() if interview.created_at else None,
+            "overall_score": round(sum(scores) / planned, 2) if planned else 0.0,
+            "answered_primary_questions": answered,
+            "planned_primary_questions": planned,
+            "coverage_percent": round(answered / planned * 100, 1) if planned else 0.0,
+        })
+    return {"items": history}
+
+
 
 @router.post(
     "/{interview_id}/resume",
