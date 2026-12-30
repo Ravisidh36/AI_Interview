@@ -127,7 +127,7 @@ def get_settings() -> Settings:
         max_answer_chars=_env_int("MAX_ANSWER_CHARS", 8000),
         max_followups_per_question=min(1, _env_int("MAX_FOLLOWUPS_PER_QUESTION", 1)),
         max_followups_intro=_env_int("MAX_FOLLOWUPS_INTRO", 1),
-        max_total_followups=_env_int("MAX_TOTAL_FOLLOWUPS", 6),
+        max_total_followups=min(1, _env_int("MAX_TOTAL_FOLLOWUPS", 1)),
         max_questions_per_domain=_env_int("MAX_QUESTIONS_PER_DOMAIN", 3),
         log_level=os.getenv("LOG_LEVEL", "INFO"),
     )
