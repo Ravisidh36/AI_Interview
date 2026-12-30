@@ -714,6 +714,7 @@ export default function App() {
                 <article className="evaluation-card" key={item.sequence_number}>
                   <div className="evaluation-heading"><b>Question {item.sequence_number}</b><strong>{Number(item.average_score).toFixed(2)} / 5</strong></div>
                   <p>{item.question}</p>
+                  <details className="answer-evidence"><summary>Candidate answer and scoring evidence</summary><p className="candidate-answer">{item.answer || "No answer recorded."}</p>{item.evidence?.length > 0 ? <ul>{item.evidence.map((entry, index) => <li key={index}><q>{entry.quote}</q><small>{entry.supports}</small></li>)}</ul> : <small>No exact supporting quote was retained for this evaluation.</small>}</details>
                   <div className="score-grid">
                     {Object.entries(item.scores || {}).map(([name, value]) => <span key={name}>{name.replaceAll("_", " ")} <b>{value}/5</b></span>)}
                   </div>
