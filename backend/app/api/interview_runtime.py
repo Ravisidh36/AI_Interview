@@ -160,6 +160,10 @@ def get_interview_report(
     coverage = (answered_primary / planned_primary * 100) if planned_primary else 0.0
     return {
         "interview_id": interview_id,
+        "role": interview.role,
+        "created_at": interview.created_at.isoformat() if interview.created_at else None,
+        "resume_filename": interview.resume_filename,
+        "candidate_summary": interview.profile.summary if interview.profile else "",
         "status": interview.status,
         "ended_early": interview.ended_early,
         "evaluated_answers": len(evaluations),
