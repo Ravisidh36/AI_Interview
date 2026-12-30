@@ -254,6 +254,7 @@ export default function App() {
         if (modeRef.current === "voice") speakQuestion(data.question.question_text);
       } else {
         setVoiceStatus("Interview completed");
+        await loadReport();
       }
     } catch (err) {
       setError(err.message);
