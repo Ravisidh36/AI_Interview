@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, PhoneOff, Volume2, Keyboard, Radio, AlertCircle, SkipForward, Share2, Copy, History } from "lucide-react";
 
 const API = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;\nconst INTERVIEW_WELCOME = "Welcome to your technical interview. I will ask about your problem-solving skills, computer-science fundamentals, relevant experience and projects. Please think aloud when useful, and let me know if you need a question repeated.";\nconst INTERVIEW_CLOSING = "That brings us to the end of the interview. Thank you for your time and for sharing your experience. Your assessment report is ready. Have a great day!";
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const INTERVIEW_WELCOME = "Welcome to your technical interview. I will ask about your problem-solving skills, computer-science fundamentals, relevant experience and projects. Please think aloud when useful, and let me know if you need a question repeated.";
+const INTERVIEW_CLOSING = "That brings us to the end of the interview. Thank you for your time and for sharing your experience. Your assessment report is ready. Have a great day!";
 
 function makeRequestId() {
   return crypto.randomUUID();
@@ -23,7 +25,10 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState("voice");
   const [listening, setListening] = useState(false);
-  const [report, setReport] = useState(null);\n  const [interviewHistory, setInterviewHistory] = useState([]);\n  const [historyLoading, setHistoryLoading] = useState(false);\n  const [shareMessage, setShareMessage] = useState("");
+  const [report, setReport] = useState(null);
+  const [interviewHistory, setInterviewHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [shareMessage, setShareMessage] = useState("");
   const [questionExplanation, setQuestionExplanation] = useState("");
   const [clarifying, setClarifying] = useState(false);
   const [technicalTerms, setTechnicalTerms] = useState([]);
@@ -38,11 +43,19 @@ export default function App() {
   const requestLockRef = useRef(false);
   const questionRef = useRef(null);
   const recognitionRetryTimerRef = useRef(null);
-  const recognitionRetryCountRef = useRef(0);\n  const previousStatusRef = useRef("idle");
+  const recognitionRetryCountRef = useRef(0);
+  const previousStatusRef = useRef("idle");
 
   useEffect(() => { answerRef.current = answer; }, [answer]);
   useEffect(() => { modeRef.current = mode; }, [mode]);
-  useEffect(() => { busyRef.current = busy; }, [busy]);\n  useEffect(() => {\n    if (previousStatusRef.current === "in_progress" && status === "completed") {\n      pushTranscript("Interviewer", INTERVIEW_CLOSING);\n      speakQuestion(INTERVIEW_CLOSING);\n    }\n    previousStatusRef.current = status;\n  }, [status]);
+  useEffect(() => { busyRef.current = busy; }, [busy]);
+  useEffect(() => {
+    if (previousStatusRef.current === "in_progress" && status === "completed") {
+      pushTranscript("Interviewer", INTERVIEW_CLOSING);
+      speakQuestion(INTERVIEW_CLOSING);
+    }
+    previousStatusRef.current = status;
+  }, [status]);
   useEffect(() => {
     questionRef.current = question;
     setQuestionExplanation("");
@@ -158,7 +171,7 @@ export default function App() {
       `Coverage: ${report.coverage_percent ?? 0}%`,
       domains ? `Domain performance: ${domains}` : "",
       "AI-generated practice assessment; not a standalone hiring decision.",
-    ].filter(Boolean).join("\\n");
+    ].filter(Boolean).join("\n");
   };
 
   const shareReport = async () => {
@@ -651,9 +664,11 @@ export default function App() {
           {report ? (
             <>
               <div className="report-toolbar"><div><b>{report.role || role}</b><small>{report.created_at ? new Date(report.created_at).toLocaleString() : "Interview assessment"}{report.resume_filename ? ` · ${report.resume_filename}` : ""}</small></div><button className="primary download-report-button" onClick={downloadReport}>Download report (PDF) ↓</button></div>
-              {report.candidate_summary && <p className="candidate-summary">{report.candidate_summary}</p>}\n              <div className="overall-score"><strong>{Number(report.overall_score || 0).toFixed(2)} / 5</strong><span>OVERALL SCORE · {report.answered_primary_questions || 0} ANSWERED OF {report.planned_primary_questions || 0} PLANNED</span><small>Answered-question average: {(report.answered_average_score ?? 0).toFixed(2)} / 5 · Skipped: {report.skipped_primary_questions || 0} · Coverage: {report.coverage_percent ?? 0}%</small></div>
+              {report.candidate_summary && <p className="candidate-summary">{report.candidate_summary}</p>}
+              <div className="overall-score"><strong>{Number(report.overall_score || 0).toFixed(2)} / 5</strong><span>OVERALL SCORE · {report.answered_primary_questions || 0} ANSWERED OF {report.planned_primary_questions || 0} PLANNED</span><small>Answered-question average: {(report.answered_average_score ?? 0).toFixed(2)} / 5 · Skipped: {report.skipped_primary_questions || 0} · Coverage: {report.coverage_percent ?? 0}%</small></div>
               <div className="report-stats"><span>Answered <b>{report.answered_primary_questions || 0}/{report.planned_primary_questions || 0}</b></span><span>Skipped <b>{report.skipped_primary_questions || 0}</b></span><span>Unasked <b>{report.unasked_primary_questions || 0}</b></span><span>Coverage <b>{report.coverage_percent ?? 0}%</b></span></div>
-              {!report.assessment_reliable && <p className="evaluation-feedback">Insufficient interview coverage for a reliable assessment. Answer more questions to receive a meaningful overall evaluation.</p>}\n              {report.domain_performance?.length > 0 && (
+              {!report.assessment_reliable && <p className="evaluation-feedback">Insufficient interview coverage for a reliable assessment. Answer more questions to receive a meaningful overall evaluation.</p>}
+              {report.domain_performance?.length > 0 && (
                 <section className="report-section">
                   <h3>Domain-wise performance</h3>
                   <div className="domain-performance-grid">
