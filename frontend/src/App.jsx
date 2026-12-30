@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Mic, MicOff, PhoneOff, Volume2, Keyboard, Radio, AlertCircle } from "lucide-react";
+import { Mic, MicOff, PhoneOff, Volume2, Keyboard, Radio, AlertCircle, SkipForward } from "lucide-react";
 
 const API = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -22,8 +22,13 @@ export default function App() {
   const recognitionRef = useRef(null);
   const shouldListenRef = useRef(false);
   const answerRef = useRef("");
+  const recognitionBaseRef = useRef("");
+  const modeRef = useRef("voice");
+  const busyRef = useRef(false);
 
   useEffect(() => { answerRef.current = answer; }, [answer]);
+  useEffect(() => { modeRef.current = mode; }, [mode]);
+  useEffect(() => { busyRef.current = busy; }, [busy]);
 
   const pushTranscript = (speaker, text) =>
     setTranscript((items) => [...items, { speaker, text, id: crypto.randomUUID() }]);
@@ -38,7 +43,11 @@ export default function App() {
     utterance.rate = 0.95;
     utterance.onstart = () => setVoiceStatus("Interviewer is speaking…");
     utterance.onend = () => {
-      if (shouldListenRef.current) setVoiceStatus("Listening — speak your answer");
+      if (modeRef.current === "voice" && status === "in_progress") {
+        window.setTimeout(() => {
+          if (modeRef.current === "voice" && !busyRef.current) startListening();
+        }, 300);
+      }
     };
     utterance.onerror = () => setVoiceStatus("Speech playback unavailable");
     window.speechSynthesis.speak(utterance);
@@ -65,6 +74,7 @@ export default function App() {
     recognition.continuous = true;
     recognition.interimResults = true;
     shouldListenRef.current = true;
+    recognitionBaseRef.current = answerRef.current;
     recognitionRef.current = recognition;
 
     recognition.onstart = () => {
@@ -74,21 +84,23 @@ export default function App() {
     recognition.onresult = (event) => {
       let finalText = "";
       let interimText = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const text = event.results[i][0]?.transcript || "";
-        if (event.results[i].isFinal) finalText += text;
-        else interimText += text;
+      let newlyFinal = "";
+      for (let i = 0; i < event.results.length; i++) {
+        const segment = event.results[i][0]?.transcript || "";
+        if (event.results[i].isFinal) {
+          finalText += `${segment} `;
+          if (i >= event.resultIndex) newlyFinal += `${segment} `;
+        } else {
+          interimText += `${segment} `;
+        }
       }
-      if (finalText.trim()) {
-        setAnswer((current) => {
-          const next = current ? `${current.trim()} ${finalText.trim()}` : finalText.trim();
-          answerRef.current = next;
-          return next;
-        });
-        pushTranscript("You", finalText.trim());
-      }
+      const stable = [recognitionBaseRef.current, finalText.trim()].filter(Boolean).join(" ").trim();
+      const visible = [stable, interimText.trim()].filter(Boolean).join(" ");
+      setAnswer(visible);
+      answerRef.current = stable;
+      if (newlyFinal.trim()) pushTranscript("You", newlyFinal.trim());
       if (interimText.trim()) setVoiceStatus(`Hearing: ${interimText.trim()}`);
-      else if (finalText.trim()) setVoiceStatus("Listening — speak your answer");
+      else setVoiceStatus("Listening — speak your answer");
     };
     recognition.onerror = (event) => {
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
@@ -102,11 +114,12 @@ export default function App() {
     };
     recognition.onend = () => {
       recognitionRef.current = null;
-      if (shouldListenRef.current && mode === "voice" && !busy) {
+      recognitionBaseRef.current = answerRef.current;
+      if (shouldListenRef.current && modeRef.current === "voice" && !busyRef.current) {
         window.setTimeout(() => {
           if (!shouldListenRef.current || recognitionRef.current) return;
           try { startListening(); } catch {}
-        }, 250);
+        }, 350);
       } else {
         setListening(false);
       }
@@ -150,6 +163,7 @@ export default function App() {
     window.speechSynthesis?.cancel();
     setAnswer("");
     answerRef.current = "";
+    recognitionBaseRef.current = "";
     try {
       const response = await fetch(`${API}/api/interviews/${interviewId}/answer`, {
         method: "POST",
@@ -176,6 +190,34 @@ export default function App() {
       if (mode === "voice" && status !== "completed") {
         // The candidate can resume recognition with the Voice control after hearing the next question.
       }
+    }
+  };
+
+  const skipQuestion = async () => {
+    if (!interviewId.trim() || busy) return;
+    setBusy(true);
+    setError("");
+    stopListening();
+    window.speechSynthesis?.cancel();
+    setAnswer("");
+    answerRef.current = "";
+    recognitionBaseRef.current = "";
+    try {
+      const response = await fetch(`${API}/api/interviews/${interviewId}/skip`, { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not skip question.");
+      setQuestion(data.question);
+      setStatus(data.status);
+      if (data.question) {
+        pushTranscript("Interviewer", data.question.question_text);
+        if (modeRef.current === "voice") speakQuestion(data.question.question_text);
+      } else {
+        setVoiceStatus("Interview completed");
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -249,7 +291,13 @@ export default function App() {
               {transcript.length === 0 ? <div className="empty">Your conversation will appear here.</div> : transcript.map((item) => <div className="line" key={item.id}><b>{item.speaker}</b><p>{item.text}</p></div>)}
             </div>
             <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Your spoken answer appears here. You can also type or edit it…" rows={5} />
-            <div className="answer-actions"><span>{answer.length} / 8000</span><button className="primary" disabled={busy || !answer.trim()} onClick={submitAnswer}>{busy ? "Evaluating…" : "Submit answer"} <span>→</span></button></div>
+            <div className="answer-actions">
+              <span>{answer.length} / 8000</span>
+              <div className="answer-buttons">
+                <button className="mode" disabled={busy} onClick={skipQuestion}><SkipForward size={16}/> Skip question</button>
+                <button className="primary" disabled={busy || !answer.trim()} onClick={submitAnswer}>{busy ? "Evaluating…" : "Submit answer"} <span>→</span></button>
+              </div>
+            </div>
             <button className="end-button" disabled={busy} onClick={endInterview}><PhoneOff size={15}/> End interview</button>
           </div>
         </section>
