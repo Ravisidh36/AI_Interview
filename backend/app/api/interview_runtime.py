@@ -26,6 +26,14 @@ async def start_interview(
     return await interview_runtime.start(db, interview_id)
 
 
+@router.post("/{interview_id}/clarify")
+async def clarify_current_question(
+    interview_id: str,
+    db: Session = Depends(get_db),
+):
+    return await interview_runtime.explain_current_question(db, interview_id)
+
+
 @router.post(
     "/{interview_id}/answer",
     response_model=InterviewTurnResponse,
@@ -101,15 +109,35 @@ def get_interview_report(
             "answer_quality": evaluation.answer_quality,
         })
 
-    average = (
-        sum(item["average_score"] for item in evaluations) / len(evaluations)
-        if evaluations else 0.0
+    primary_rows = (
+        db.query(Question)
+        .filter(Question.session_id == interview_id, Question.question_type == "primary")
+        .all()
     )
+    answered_primary = sum(1 for q in primary_rows if q.status == "answered")
+    skipped_primary = sum(1 for q in primary_rows if q.status == "skipped")
+    planned_primary = max(int(interview.primary_questions_planned or 0), len(primary_rows))
+    primary_scores = [
+        item["average_score"] for item in evaluations
+        if any(q.sequence_number == item["sequence_number"] and q.question_type == "primary" for q in primary_rows)
+    ]
+    earned_points = sum(primary_scores)
+    overall = earned_points / planned_primary if planned_primary else 0.0
+    answered_average = sum(primary_scores) / len(primary_scores) if primary_scores else 0.0
+    unasked_primary = max(planned_primary - answered_primary - skipped_primary, 0)
+    coverage = (answered_primary / planned_primary * 100) if planned_primary else 0.0
     return {
         "interview_id": interview_id,
         "status": interview.status,
         "ended_early": interview.ended_early,
         "evaluated_answers": len(evaluations),
-        "overall_score": round(average, 2),
+        "answered_primary_questions": answered_primary,
+        "skipped_primary_questions": skipped_primary,
+        "unasked_primary_questions": unasked_primary,
+        "planned_primary_questions": planned_primary,
+        "coverage_percent": round(coverage, 1),
+        "assessment_reliable": coverage >= 60.0,
+        "answered_average_score": round(answered_average, 2),
+        "overall_score": round(overall, 2),
         "evaluations": evaluations,
     }
