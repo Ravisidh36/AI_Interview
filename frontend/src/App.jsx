@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Mic, MicOff, PhoneOff, Volume2, Keyboard, Radio, AlertCircle, SkipForward } from "lucide-react";
+import { Mic, MicOff, PhoneOff, Volume2, Keyboard, Radio, AlertCircle, SkipForward, Share2, Copy, History } from "lucide-react";
 
 const API = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -23,7 +23,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState("voice");
   const [listening, setListening] = useState(false);
-  const [report, setReport] = useState(null);
+  const [report, setReport] = useState(null);\n  const [interviewHistory, setInterviewHistory] = useState([]);\n  const [historyLoading, setHistoryLoading] = useState(false);\n  const [shareMessage, setShareMessage] = useState("");
   const [questionExplanation, setQuestionExplanation] = useState("");
   const [clarifying, setClarifying] = useState(false);
   const [technicalTerms, setTechnicalTerms] = useState([]);
@@ -107,6 +107,76 @@ export default function App() {
     const glossary = new Set(technicalTerms.map((term) => term.toLowerCase()));
     return aliases.reduce((value, [pattern, canonical]) =>
       glossary.has(canonical.toLowerCase()) ? value.replace(pattern, canonical) : value, text);
+  };
+
+  const loadInterviewHistory = async () => {
+    setHistoryLoading(true);
+    try {
+      const response = await fetch(`${API}/api/interviews/history?limit=20`);
+      if (!response.ok) throw new Error("Could not load interview history.");
+      const data = await response.json();
+      setInterviewHistory(data.items || []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const openHistoricalReport = async (id) => {
+    try {
+      const response = await fetch(`${API}/api/interviews/${id}/report`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not open this report.");
+      stopListening();
+      cancelSpeech();
+      setInterviewId(id);
+      window.localStorage.setItem("adaptive_interview_id", id);
+      setReport(data);
+      setRole(data.role || "Software Engineer");
+      setStatus("completed");
+      setAnswer("");
+      setQuestion(null);
+      setError("");
+      setShareMessage("");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const buildShareSummary = () => {
+    if (!report) return "";
+    const domains = (report.domain_performance || [])
+      .map((item) => `${item.domain}: ${Number(item.average_score).toFixed(1)}/5`)
+      .join("; ");
+    return [
+      "Adaptive AI Interviewer — Assessment Summary",
+      `Role: ${report.role || role}`,
+      `Date: ${report.created_at ? new Date(report.created_at).toLocaleDateString() : "N/A"}`,
+      `Overall score: ${Number(report.overall_score || 0).toFixed(2)}/5`,
+      `Coverage: ${report.coverage_percent ?? 0}%`,
+      domains ? `Domain performance: ${domains}` : "",
+      "AI-generated practice assessment; not a standalone hiring decision.",
+    ].filter(Boolean).join("\\n");
+  };
+
+  const shareReport = async () => {
+    const text = buildShareSummary();
+    if (!text) return;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "Interview assessment summary", text });
+        setShareMessage("Share sheet opened.");
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setShareMessage("Assessment summary copied. You can paste it into a message or email.");
+      } else {
+        setShareMessage("Sharing is not supported in this browser. Download the PDF and attach it manually.");
+      }
+    } catch (err) {
+      if (err.name !== "AbortError") setShareMessage("Could not open sharing. Download the PDF and share it manually.");
+    }
   };
 
   const downloadReport = () => {
@@ -577,7 +647,46 @@ export default function App() {
           {report ? (
             <>
               <div className="report-toolbar"><div><b>{report.role || role}</b><small>{report.created_at ? new Date(report.created_at).toLocaleString() : "Interview assessment"}{report.resume_filename ? ` · ${report.resume_filename}` : ""}</small></div><button className="primary download-report-button" onClick={downloadReport}>Download report (PDF) ↓</button></div>
-              {report.candidate_summary && <p className="candidate-summary">{report.candidate_summary}</p>}
+              {report.candidate_summary && <p className="candidate-summary">{report.candidate_summary}</p>}\n              {report.domain_performance?.length > 0 && (
+                <section className="report-section">
+                  <h3>Domain-wise performance</h3>
+                  <div className="domain-performance-grid">
+                    {report.domain_performance.map((item) => (
+                      <article className="domain-performance-card" key={item.domain}>
+                        <span>{item.domain.replaceAll("_", " ")}</span>
+                        <strong>{Number(item.average_score).toFixed(1)}<small>/5</small></strong>
+                        <div className="domain-score-track"><i style={{ width: `${Math.max(0, Math.min(100, Number(item.average_score) * 20))}%` }} /></div>
+                        <small>{item.evaluated_questions} evaluated answer(s)</small>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              )}
+              <section className="report-section">
+                <h3>Improvement roadmap</h3>
+                {report.improvement_roadmap?.length ? (
+                  <div className="roadmap-list">
+                    {report.improvement_roadmap.map((item, index) => (
+                      <article className="roadmap-item" key={`${item.domain}-${index}`}>
+                        <div className="roadmap-heading"><b>{item.domain.replaceAll("_", " ")}</b><span>{item.priority} priority</span></div>
+                        <p>{item.suggestion}</p>
+                        {item.focus_topics?.length > 0 && <small>Focus topics: {item.focus_topics.join(", ")}</small>}
+                        <small>Interview score: {Number(item.current_score).toFixed(1)}/5</small>
+                      </article>
+                    ))}
+                  </div>
+                ) : <p className="muted-note">No clearly weak assessed domain was identified. Keep practising and review the question-level feedback below.</p>}
+              </section>
+              <section className="report-section history-section">
+                <div className="history-heading"><h3><History size={16}/> Previous interviews</h3><button className="mode" onClick={loadInterviewHistory} disabled={historyLoading}>{historyLoading ? "Loading…" : "Refresh history"}</button></div>
+                {interviewHistory.length ? interviewHistory.map((item) => (
+                  <button className={`history-row ${item.interview_id === report.interview_id ? "selected" : ""}`} key={item.interview_id} onClick={() => openHistoricalReport(item.interview_id)}>
+                    <span><b>{item.role}</b><small>{item.created_at ? new Date(item.created_at).toLocaleString() : "Date unavailable"} · {item.answered_primary_questions}/{item.planned_primary_questions} answered</small></span>
+                    <strong>{Number(item.overall_score).toFixed(2)}/5</strong>
+                  </button>
+                )) : <p className="muted-note">{historyLoading ? "Loading previous interviews…" : "No previous completed interviews found. Refresh history to check again."}</p>}
+              </section>
+
               <div className="overall-score"><strong>{Number(report.overall_score || 0).toFixed(2)} / 5</strong><span>OVERALL SCORE · {report.answered_primary_questions || 0} ANSWERED OF {report.planned_primary_questions || 0} PLANNED</span><small>Answered-question average: {(report.answered_average_score ?? 0).toFixed(2)} / 5 · Skipped: {report.skipped_primary_questions || 0} · Coverage: {report.coverage_percent ?? 0}%</small></div>
               <div className="report-stats"><span>Answered <b>{report.answered_primary_questions || 0}/{report.planned_primary_questions || 0}</b></span><span>Skipped <b>{report.skipped_primary_questions || 0}</b></span><span>Unasked <b>{report.unasked_primary_questions || 0}</b></span><span>Coverage <b>{report.coverage_percent ?? 0}%</b></span></div>
               {!report.assessment_reliable && <p className="evaluation-feedback">Insufficient interview coverage for a reliable assessment. Answer more questions to receive a meaningful overall evaluation.</p>}
@@ -596,7 +705,8 @@ export default function App() {
             </>
           ) : <p>Loading your evaluation report…</p>}
           <p className="report-disclaimer">This report is an AI-generated interview aid, not a standalone hiring decision.</p>
-          <div className="report-actions"><button className="mode" onClick={downloadReport} disabled={!report}>Download / Save as PDF</button><button className="primary new-interview-button" onClick={resetForNewInterview}>Start another interview <span>→</span></button></div>
+          <div className="report-actions"><button className="mode" onClick={downloadReport} disabled={!report}>Download / Save as PDF</button><button className="mode" onClick={shareReport} disabled={!report}><Share2 size={15}/> Share summary</button><button className="primary new-interview-button" onClick={resetForNewInterview}>Start another interview <span>→</span></button></div>
+          {shareMessage && <p className="share-message" role="status">{shareMessage}</p>}
         </section>
       )}
       {error && <div className="error"><AlertCircle size={17}/>{error}<button onClick={() => setError("")}>Dismiss</button></div>}
