@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, PhoneOff, Volume2, Keyboard, Radio, AlertCircle, SkipForward, Share2, Copy, History } from "lucide-react";
 
 const API = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;\nconst INTERVIEW_WELCOME = "Welcome to your technical interview. I will ask about your problem-solving skills, computer-science fundamentals, relevant experience and projects. Please think aloud when useful, and let me know if you need a question repeated.";\nconst INTERVIEW_CLOSING = "That brings us to the end of the interview. Thank you for your time and for sharing your experience. Your assessment report is ready. Have a great day!";
 
 function makeRequestId() {
   return crypto.randomUUID();
@@ -38,11 +38,11 @@ export default function App() {
   const requestLockRef = useRef(false);
   const questionRef = useRef(null);
   const recognitionRetryTimerRef = useRef(null);
-  const recognitionRetryCountRef = useRef(0);
+  const recognitionRetryCountRef = useRef(0);\n  const previousStatusRef = useRef("idle");
 
   useEffect(() => { answerRef.current = answer; }, [answer]);
   useEffect(() => { modeRef.current = mode; }, [mode]);
-  useEffect(() => { busyRef.current = busy; }, [busy]);
+  useEffect(() => { busyRef.current = busy; }, [busy]);\n  useEffect(() => {\n    if (previousStatusRef.current === "in_progress" && status === "completed") {\n      pushTranscript("Interviewer", INTERVIEW_CLOSING);\n      speakQuestion(INTERVIEW_CLOSING);\n    }\n    previousStatusRef.current = status;\n  }, [status]);
   useEffect(() => {
     questionRef.current = question;
     setQuestionExplanation("");
