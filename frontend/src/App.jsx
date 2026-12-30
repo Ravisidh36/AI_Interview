@@ -36,6 +36,9 @@ export default function App() {
   const recognitionGenerationRef = useRef(0);
   const speechGenerationRef = useRef(0);
   const requestLockRef = useRef(false);
+  const questionRef = useRef(null);
+  const recognitionRetryTimerRef = useRef(null);
+  const recognitionRetryCountRef = useRef(0);
 
   useEffect(() => { answerRef.current = answer; }, [answer]);
   useEffect(() => { modeRef.current = mode; }, [mode]);
