@@ -201,6 +201,8 @@ def get_interview_report(
         "coverage_percent": round(coverage, 1),
         "assessment_reliable": coverage >= 60.0,
         "answered_average_score": round(answered_average, 2),
-        "overall_score": round(overall, 2),\n        "domain_performance": domain_performance,\n        "improvement_roadmap": improvement_roadmap,
+        "overall_score": round(overall, 2),
+        "domain_performance": domain_performance,
+        "improvement_roadmap": improvement_roadmap,
         "evaluations": evaluations,
     }
