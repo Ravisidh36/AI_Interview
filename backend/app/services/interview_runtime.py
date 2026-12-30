@@ -432,6 +432,7 @@ class InterviewRuntime:
         if not question_data:
             interview.status = InterviewStatus.COMPLETED
             interview.ended_early = bool(result.get("ended_early", False))
+            self._add_transcript(db, interview_id, "interviewer", "That brings us to the end of the interview. Thank you for your time and for sharing your experience. Your assessment report is ready. Have a great day!")
             db.commit()
             return self._response(
                 interview,
@@ -439,6 +440,13 @@ class InterviewRuntime:
                 finish_reason=result.get("finish_reason"),
             )
 
+        existing_intro = (
+            db.query(Transcript)
+            .filter(Transcript.session_id == interview_id, Transcript.speaker == "interviewer", Transcript.message == "Welcome to your technical interview. I will ask about your problem-solving skills, computer-science fundamentals, relevant experience and projects. Please think aloud when useful, and let me know if you need a question repeated.")
+            .first()
+        )
+        if not existing_intro:
+            self._add_transcript(db, interview_id, "interviewer", "Welcome to your technical interview. I will ask about your problem-solving skills, computer-science fundamentals, relevant experience and projects. Please think aloud when useful, and let me know if you need a question repeated.")
         question = self._persist_question(db, interview, question_data)
         interview.status = InterviewStatus.IN_PROGRESS
         db.commit()
@@ -613,6 +621,7 @@ class InterviewRuntime:
         if not next_question:
             interview.status = InterviewStatus.COMPLETED
             interview.ended_early = bool(result.get("ended_early", False))
+            self._add_transcript(db, interview_id, "interviewer", "That brings us to the end of the interview. Thank you for your time and for sharing your experience. Your assessment report is ready. Have a great day!")
 
         db.commit()
 
@@ -640,6 +649,7 @@ class InterviewRuntime:
         self._add_transcript(
             db, interview_id, "system", "Interview ended by candidate."
         )
+        self._add_transcript(db, interview_id, "interviewer", "That brings us to the end of the interview. Thank you for your time and for sharing your experience. Your assessment report is ready. Have a great day!")
         db.commit()
 
         return self._response(
