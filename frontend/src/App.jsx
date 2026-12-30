@@ -34,12 +34,12 @@ export default function App() {
 
   const canonicalizeTechnicalTerms = (text) => {
     const aliases = [
-      [/\\breliance chain\\b/gi, "LangChain"],
-      [/\\breliant chain\\b/gi, "LangChain"],
-      [/\\blang chain\\b/gi, "LangChain"],
-      [/\\blang graph\\b/gi, "LangGraph"],
-      [/\\bfast api\\b/gi, "FastAPI"],
-      [/\\bpie torch\\b/gi, "PyTorch"],
+      [/\breliance chain\b/gi, "LangChain"],
+      [/\breliant chain\b/gi, "LangChain"],
+      [/\blang chain\b/gi, "LangChain"],
+      [/\blang graph\b/gi, "LangGraph"],
+      [/\bfast api\b/gi, "FastAPI"],
+      [/\bpie torch\b/gi, "PyTorch"],
     ];
     const glossary = new Set(technicalTerms.map((term) => term.toLowerCase()));
     return aliases.reduce((value, [pattern, canonical]) =>
