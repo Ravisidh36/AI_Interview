@@ -73,6 +73,38 @@ async def end_interview(
 ):
     return await interview_runtime.end(db, interview_id)
  
+@router.get("/{interview_id}/state")
+def get_interview_state(
+    interview_id: str,
+    db: Session = Depends(get_db),
+):
+    """Restore the persisted interview turn and transcript after a browser refresh."""
+    from fastapi import HTTPException
+    from app.database.session import Transcript
+
+    interview = db.get(Interview, interview_id)
+    if interview is None:
+        raise HTTPException(status_code=404, detail="Interview not found")
+
+    current = interview_runtime._get_current_question(db, interview_id)
+    transcripts = (
+        db.query(Transcript)
+        .filter(Transcript.session_id == interview_id)
+        .order_by(Transcript.sequence.asc(), Transcript.created_at.asc())
+        .all()
+    )
+    return {
+        "interview_id": interview.id,
+        "status": interview.status,
+        "role": interview.role,
+        "question": interview_runtime._question_dict(current) if current else None,
+        "transcript": [
+            {"speaker": row.speaker, "text": row.message, "id": row.id}
+            for row in transcripts
+        ],
+    }
+
+
 @router.get("/{interview_id}/report")
 def get_interview_report(
     interview_id: str,
