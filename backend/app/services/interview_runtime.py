@@ -177,7 +177,7 @@ class InterviewRuntime:
             "current_question": self._question_dict(current) if current else {},
             "root_question": root or {},
             "evaluations": [],
-            "max_primary_questions": max(1, int(interview.primary_questions_planned or len(interview.planned_questions or []))),
+            "max_primary_questions": min(6, max(1, int(interview.primary_questions_planned or len(interview.planned_questions or [])))),
             "max_followups_per_question": self.settings.max_followups_per_question,
             "max_total_followups": self.settings.max_total_followups,
             "max_duration_seconds": 900,
