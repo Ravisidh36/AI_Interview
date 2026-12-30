@@ -39,7 +39,7 @@ def test_evidence_must_be_an_exact_answer_substring():
         evaluation, "A hash map stores key value pairs in buckets."
     )
     assert [item["quote"] for item in result["evidence"]] == [
-        "A hash map stores key value pairs."
+        "A hash map stores key value pairs"
     ]
 
 
