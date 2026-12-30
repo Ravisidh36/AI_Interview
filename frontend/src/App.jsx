@@ -19,6 +19,8 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState("voice");
   const [listening, setListening] = useState(false);
+  const [report, setReport] = useState(null);
+  const [technicalTerms, setTechnicalTerms] = useState([]);
   const recognitionRef = useRef(null);
   const shouldListenRef = useRef(false);
   const answerRef = useRef("");
@@ -29,6 +31,29 @@ export default function App() {
   useEffect(() => { answerRef.current = answer; }, [answer]);
   useEffect(() => { modeRef.current = mode; }, [mode]);
   useEffect(() => { busyRef.current = busy; }, [busy]);
+
+  const canonicalizeTechnicalTerms = (text) => {
+    const aliases = [
+      [/\\breliance chain\\b/gi, "LangChain"],
+      [/\\breliant chain\\b/gi, "LangChain"],
+      [/\\blang chain\\b/gi, "LangChain"],
+      [/\\blang graph\\b/gi, "LangGraph"],
+      [/\\bfast api\\b/gi, "FastAPI"],
+      [/\\bpie torch\\b/gi, "PyTorch"],
+    ];
+    const glossary = new Set(technicalTerms.map((term) => term.toLowerCase()));
+    return aliases.reduce((value, [pattern, canonical]) =>
+      glossary.has(canonical.toLowerCase()) ? value.replace(pattern, canonical) : value, text);
+  };
+
+  const loadReport = async () => {
+    try {
+      const response = await fetch(`${API}/api/interviews/${interviewId}/report`);
+      if (response.ok) setReport(await response.json());
+    } catch (err) {
+      console.error("Could not load interview report", err);
+    }
+  };
 
   const pushTranscript = (speaker, text) =>
     setTranscript((items) => [...items, { speaker, text, id: crypto.randomUUID() }]);
@@ -98,7 +123,7 @@ export default function App() {
       const visible = [stable, interimText.trim()].filter(Boolean).join(" ");
       setAnswer(visible);
       answerRef.current = stable;
-      if (newlyFinal.trim()) pushTranscript("You", newlyFinal.trim());
+      if (newlyFinal.trim()) pushTranscript("You", canonicalizeTechnicalTerms(newlyFinal.trim()));
       if (interimText.trim()) setVoiceStatus(`Hearing: ${interimText.trim()}`);
       else setVoiceStatus("Listening — speak your answer");
     };
@@ -138,6 +163,17 @@ export default function App() {
     setError("");
     setBusy(true);
     try {
+      const profileResponse = await fetch(`${API}/api/interviews/${interviewId.trim()}/profile`);
+      if (profileResponse.ok) {
+        const profile = await profileResponse.json();
+        const values = [
+          ...(profile.technologies || []),
+          ...(profile.skills || []),
+          ...(profile.projects || []).map((item) => typeof item === "string" ? item : item.name || item.title || ""),
+        ];
+        setTechnicalTerms([...new Set(values.map(String).filter(Boolean))]);
+      }
+      setReport(null);
       const response = await fetch(`${API}/api/interviews/${interviewId.trim()}/start`, { method: "POST" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not start interview.");
@@ -158,7 +194,9 @@ export default function App() {
     if (!answer.trim() || busy) return;
     setBusy(true);
     setError("");
-    const submitted = answer.trim();
+    const submitted = canonicalizeTechnicalTerms(answer.trim());
+    setAnswer(submitted);
+    answerRef.current = submitted;
     stopListening();
     window.speechSynthesis?.cancel();
     setAnswer("");
@@ -180,6 +218,7 @@ export default function App() {
       } else {
         setVoiceStatus("Interview completed");
         window.speechSynthesis?.cancel();
+        await loadReport();
       }
     } catch (err) {
       setAnswer(submitted);
@@ -228,6 +267,7 @@ export default function App() {
       await fetch(`${API}/api/interviews/${interviewId}/end`, { method: "POST" });
       setStatus("completed");
       setQuestion(null);
+      await loadReport();
       stopListening();
       window.speechSynthesis?.cancel();
       setVoiceStatus("Interview ended");
@@ -303,7 +343,30 @@ export default function App() {
         </section>
       )}
 
-      {status === "completed" && <section className="panel completed"><div className="check">✓</div><h2>Interview completed</h2><p>Your responses have been submitted and evaluated.</p></section>}
+      {status === "completed" && (
+        <section className="panel completed report-panel">
+          <div className="check">✓</div>
+          <h2>Interview completed</h2>
+          <p>Your responses have been submitted and evaluated.</p>
+          {report ? (
+            <>
+              <div className="overall-score"><strong>{report.overall_score.toFixed(2)} / 5</strong><span>OVERALL SCORE · {report.evaluated_answers} ANSWERS EVALUATED</span></div>
+              {report.evaluations.map((item) => (
+                <article className="evaluation-card" key={item.sequence_number}>
+                  <div className="evaluation-heading"><b>Question {item.sequence_number}</b><strong>{Number(item.average_score).toFixed(2)} / 5</strong></div>
+                  <p>{item.question}</p>
+                  <div className="score-grid">
+                    {Object.entries(item.scores || {}).map(([name, value]) => <span key={name}>{name.replaceAll("_", " ")} <b>{value}/5</b></span>)}
+                  </div>
+                  <p className="evaluation-feedback">{item.feedback}</p>
+                  {item.demonstrated_concepts?.length > 0 && <small>Demonstrated: {item.demonstrated_concepts.join(", ")}</small>}
+                  {item.unclear_concepts?.length > 0 && <small>Needs work: {item.unclear_concepts.join(", ")}</small>}
+                </article>
+              ))}
+            </>
+          ) : <p>Loading your evaluation report…</p>}
+        </section>
+      )}
       {error && <div className="error"><AlertCircle size={17}/>{error}<button onClick={() => setError("")}>Dismiss</button></div>}
       <footer><span>ADAPTIVE AI INTERVIEWER</span><span>Browser speech · Gemini · FastAPI · LangGraph</span></footer>
     </main>
