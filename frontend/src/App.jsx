@@ -40,6 +40,57 @@ export default function App() {
   useEffect(() => { answerRef.current = answer; }, [answer]);
   useEffect(() => { modeRef.current = mode; }, [mode]);
   useEffect(() => { busyRef.current = busy; }, [busy]);
+  useEffect(() => {
+    questionRef.current = question;
+    setQuestionExplanation("");
+    setClarifying(false);
+  }, [question?.id]);
+
+  // Restore the existing server-side interview instead of creating a new one
+  // whenever the candidate refreshes or reopens the tab.
+  useEffect(() => {
+    const savedId = window.localStorage.getItem("adaptive_interview_id");
+    if (!savedId) return;
+    let cancelled = false;
+    const restore = async () => {
+      try {
+        const response = await fetch(`${API}/api/interviews/${savedId}/state`);
+        if (!response.ok) throw new Error("Saved interview could not be restored.");
+        const data = await response.json();
+        if (cancelled) return;
+        setInterviewId(savedId);
+        setRole(data.role || "Software Engineer");
+        setQuestion(data.question || null);
+        setTranscript((data.transcript || []).map((item) => ({
+          speaker: item.speaker === "candidate" ? "You" : item.speaker === "interviewer" ? "Interviewer" : "System",
+          text: item.text,
+          id: item.id || crypto.randomUUID(),
+        })));
+        setStatus(data.status || "idle");
+        setMode("voice");
+        setVoiceStatus(data.status === "in_progress"
+          ? "Interview restored — click the microphone when you're ready"
+          : "Previous interview restored");
+        if (data.status === "completed") {
+          const reportResponse = await fetch(`${API}/api/interviews/${savedId}/report`);
+          if (reportResponse.ok && !cancelled) setReport(await reportResponse.json());
+        } else if (data.status !== "in_progress") {
+          window.localStorage.removeItem("adaptive_interview_id");
+          setInterviewId("");
+          setQuestion(null);
+          setStatus("idle");
+        }
+      } catch (restoreError) {
+        console.warn("Could not restore saved interview", restoreError);
+        if (!cancelled) {
+          window.localStorage.removeItem("adaptive_interview_id");
+          setVoiceStatus("No active interview to restore");
+        }
+      }
+    };
+    restore();
+    return () => { cancelled = true; };
+  }, []);
 
   const canonicalizeTechnicalTerms = (text) => {
     const aliases = [
@@ -87,9 +138,7 @@ export default function App() {
     utterance.onend = () => {
       if (generation !== speechGenerationRef.current) return;
       if (modeRef.current === "voice") {
-        window.setTimeout(() => {
-          if (generation === speechGenerationRef.current && modeRef.current === "voice" && !busyRef.current) startListening();
-        }, 250);
+        setVoiceStatus("Question read aloud — click the microphone when you're ready");
       }
     };
     utterance.onerror = () => {
@@ -101,6 +150,11 @@ export default function App() {
   const stopListening = (message = "Microphone stopped") => {
     shouldListenRef.current = false;
     recognitionGenerationRef.current += 1;
+    if (recognitionRetryTimerRef.current) {
+      window.clearTimeout(recognitionRetryTimerRef.current);
+      recognitionRetryTimerRef.current = null;
+    }
+    recognitionRetryCountRef.current = 0;
     setListening(false);
     const activeRecognition = recognitionRef.current;
     recognitionRef.current = null;
@@ -127,6 +181,7 @@ export default function App() {
 
     recognition.onstart = () => {
       if (generation !== recognitionGenerationRef.current || recognitionRef.current !== recognition) return;
+      recognitionRetryCountRef.current = 0;
       setListening(true);
       setVoiceStatus("Listening — speak your answer");
     };
@@ -163,21 +218,33 @@ export default function App() {
         setListening(false);
         setVoiceStatus("Microphone permission denied");
         setError("Allow microphone access for this site in your browser settings, then click Voice again.");
-      } else if (event.error !== "no-speech" && event.error !== "aborted") {
-        setError(`Speech recognition error: ${event.error}`);
+      } else if (event.error === "no-speech") {
+        setVoiceStatus("Didn't catch speech — keep talking or try again");
+      } else if (event.error !== "aborted") {
+        setVoiceStatus(`Microphone issue (${event.error}) — reconnecting…`);
+        setError(`Speech recognition encountered a temporary issue: ${event.error}. Keep the tab active and try the microphone again if it does not recover.`);
       }
     };
     recognition.onend = () => {
       if (generation !== recognitionGenerationRef.current || recognitionRef.current !== recognition) return;
       recognitionRef.current = null;
       recognitionBaseRef.current = answerRef.current;
+      setListening(false);
       if (shouldListenRef.current && modeRef.current === "voice" && !busyRef.current) {
-        window.setTimeout(() => {
-          if (!shouldListenRef.current || recognitionRef.current) return;
-          try { startListening(); } catch {}
-        }, 350);
-      } else {
-        setListening(false);
+        setVoiceStatus("Microphone paused — reconnecting…");
+        if (recognitionRetryTimerRef.current) window.clearTimeout(recognitionRetryTimerRef.current);
+        recognitionRetryTimerRef.current = window.setTimeout(() => {
+          recognitionRetryTimerRef.current = null;
+          if (!shouldListenRef.current || recognitionRef.current || busyRef.current) return;
+          if (recognitionRetryCountRef.current >= 5) {
+            shouldListenRef.current = false;
+            setListening(false);
+            setVoiceStatus("Microphone stopped — click the microphone to reconnect");
+            return;
+          }
+          recognitionRetryCountRef.current += 1;
+          startListening();
+        }, 650);
       }
     };
     try { recognition.start(); }
@@ -241,6 +308,7 @@ export default function App() {
 
       setSetupStep("Starting your interview…");
       const data = await request(`${API}/api/interviews/${id}/start`, { method: "POST" }, "Could not start interview.");
+      window.localStorage.setItem("adaptive_interview_id", id);
       setAnswer("");
       answerRef.current = "";
       recognitionBaseRef.current = "";
@@ -262,6 +330,7 @@ export default function App() {
 
   const explainQuestion = async () => {
     if (!interviewId || clarifying || busy) return;
+    const requestedQuestionId = question?.id;
     setClarifying(true);
     setQuestionExplanation("");
     setError("");
@@ -269,7 +338,9 @@ export default function App() {
       const response = await fetch(`${API}/api/interviews/${interviewId}/clarify`, { method: "POST" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not explain this question.");
-      setQuestionExplanation(data.explanation || "Please focus on the main concept being asked in the question.");
+      if (questionRef.current?.id === requestedQuestionId) {
+        setQuestionExplanation(data.explanation || "Please focus on the main concept being asked in the question.");
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -368,6 +439,7 @@ export default function App() {
   const resetForNewInterview = () => {
     stopListening();
     cancelSpeech();
+    window.localStorage.removeItem("adaptive_interview_id");
     setInterviewId("");
     setQuestion(null);
     setAnswer("");
@@ -409,6 +481,7 @@ export default function App() {
   useEffect(() => () => {
     shouldListenRef.current = false;
     recognitionGenerationRef.current += 1;
+    if (recognitionRetryTimerRef.current) window.clearTimeout(recognitionRetryTimerRef.current);
     try { recognitionRef.current?.abort(); } catch {}
     cancelSpeech();
   }, []);
