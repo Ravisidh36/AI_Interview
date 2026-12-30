@@ -12,6 +12,17 @@ An adaptive technical interview platform built with FastAPI, LangGraph, Gemini a
 
 ## Run locally
 
+### One command (recommended)
+
+From the repository root, after installing backend and frontend dependencies once, run:
+
+```powershell
+python run_dev.py
+```
+
+This starts FastAPI and Vite together and stops both when you press Ctrl+C. The backend uses `backend/.venv` when it exists.
+
+
 ### Backend
 
 ```powershell
@@ -49,6 +60,14 @@ npm run dev
 
 Open http://localhost:5173.
 
+## Interview structure and quality controls
+
+- Six-question plan balances DSA, database and systems fundamentals with resume projects and job-description skills.
+- Every planned question carries a competency rationale; generated questions pass duplicate, shape and topic-relevance checks before they are shown.
+- A spoken welcome introduces the interview, and a spoken thank-you closes it. Neither is scored.
+- Evaluation uses explicit 0–5 scoring anchors across five dimensions. Evidence quotes are retained only when they are exact substrings of the candidate answer; off-topic answers are capped at 1/5.
+- Automated unit tests cover planner coverage and deterministic evaluation validation. See [the human-labelled evaluation benchmark](docs/evaluation-benchmark.md) before making accuracy claims.
+
 ## Voice flow
 
 1. Create an interview, upload a PDF/DOCX resume and generate the interview plan using the existing API.
@@ -61,6 +80,9 @@ Open http://localhost:5173.
 Voice recognition uses the browser's Web Speech API. Support and recognition quality vary by browser and operating system; use a recent version of Chrome or Edge. Speech recognition may use the browser vendor's online service. Text mode remains available as a fallback.
 
 ## Important
+
+- The one-command launcher is for local development only. Production deployment still needs a hosted frontend/backend configuration, persistent database storage, authentication, HTTPS, rate limiting and restricted CORS origins.
+- The benchmark release gates are targets, not measured results. Human scoring and model consistency tests must be completed before claiming evaluator accuracy.
 
 - Microphone access requires localhost or HTTPS.
 - Keep `.env`, API keys, local SQLite databases and uploaded resumes out of Git.
