@@ -65,7 +65,7 @@ class Settings:
     max_resume_bytes: int = 5 * 1024 * 1024
     max_answer_chars: int = 8000
 
-    max_followups_per_question: int = 2
+    max_followups_per_question: int = 1
     max_followups_intro: int = 1
     max_total_followups: int = 6
     max_questions_per_domain: int = 3
