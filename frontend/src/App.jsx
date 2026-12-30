@@ -109,6 +109,13 @@ export default function App() {
       glossary.has(canonical.toLowerCase()) ? value.replace(pattern, canonical) : value, text);
   };
 
+  const downloadReport = () => {
+    if (!report) return;
+    // Use the browser's native print-to-PDF flow so no third-party PDF library is needed.
+    // The print stylesheet formats only the report and hides app controls.
+    window.print();
+  };
+
   const loadReport = async () => {
     try {
       const response = await fetch(`${API}/api/interviews/${interviewId}/report`);
@@ -569,7 +576,10 @@ export default function App() {
           <p>Your responses have been submitted and evaluated.</p>
           {report ? (
             <>
-              <div className="overall-score"><strong>{report.overall_score.toFixed(2)} / 5</strong><span>OVERALL SCORE · {report.answered_primary_questions || 0} ANSWERED OF {report.planned_primary_questions || 0} PLANNED</span><small>Answered-question average: {(report.answered_average_score ?? 0).toFixed(2)} / 5 · Skipped: {report.skipped_primary_questions || 0} · Coverage: {report.coverage_percent ?? 0}%</small></div>
+              <div className="report-toolbar"><div><b>{report.role || role}</b><small>{report.created_at ? new Date(report.created_at).toLocaleString() : "Interview assessment"}{report.resume_filename ? ` · ${report.resume_filename}` : ""}</small></div><button className="primary download-report-button" onClick={downloadReport}>Download report (PDF) ↓</button></div>
+              {report.candidate_summary && <p className="candidate-summary">{report.candidate_summary}</p>}
+              <div className="overall-score"><strong>{Number(report.overall_score || 0).toFixed(2)} / 5</strong><span>OVERALL SCORE · {report.answered_primary_questions || 0} ANSWERED OF {report.planned_primary_questions || 0} PLANNED</span><small>Answered-question average: {(report.answered_average_score ?? 0).toFixed(2)} / 5 · Skipped: {report.skipped_primary_questions || 0} · Coverage: {report.coverage_percent ?? 0}%</small></div>
+              <div className="report-stats"><span>Answered <b>{report.answered_primary_questions || 0}/{report.planned_primary_questions || 0}</b></span><span>Skipped <b>{report.skipped_primary_questions || 0}</b></span><span>Unasked <b>{report.unasked_primary_questions || 0}</b></span><span>Coverage <b>{report.coverage_percent ?? 0}%</b></span></div>
               {!report.assessment_reliable && <p className="evaluation-feedback">Insufficient interview coverage for a reliable assessment. Answer more questions to receive a meaningful overall evaluation.</p>}
               {report.evaluations.map((item) => (
                 <article className="evaluation-card" key={item.sequence_number}>
@@ -585,7 +595,8 @@ export default function App() {
               ))}
             </>
           ) : <p>Loading your evaluation report…</p>}
-          <button className="primary new-interview-button" onClick={resetForNewInterview}>Start another interview <span>→</span></button>
+          <p className="report-disclaimer">This report is an AI-generated interview aid, not a standalone hiring decision.</p>
+          <div className="report-actions"><button className="mode" onClick={downloadReport} disabled={!report}>Download / Save as PDF</button><button className="primary new-interview-button" onClick={resetForNewInterview}>Start another interview <span>→</span></button></div>
         </section>
       )}
       {error && <div className="error"><AlertCircle size={17}/>{error}<button onClick={() => setError("")}>Dismiss</button></div>}
