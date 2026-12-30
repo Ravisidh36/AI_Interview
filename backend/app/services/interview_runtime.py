@@ -139,11 +139,17 @@ class InterviewRuntime:
         # The first persisted question is our durable interview start marker.
         # The ORM currently has no separate started_at column.
         first_question = questions[0] if questions else None
-        started_at = (
-            first_question.created_at.timestamp()
-            if first_question and first_question.created_at
-            else time.time()
-        )
+        if first_question and first_question.created_at:
+            created_at = first_question.created_at
+            # SQLite commonly returns naive datetimes even when the value was
+            # stored as UTC. Treat naive values as UTC rather than local time;
+            # otherwise Windows/IST shifts the timer by 5h30m and ends interviews
+            # immediately after the first answer.
+            if created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=timezone.utc)
+            started_at = created_at.timestamp()
+        else:
+            started_at = time.time()
 
         history = [
             {"speaker": row.speaker, "message": row.message}
