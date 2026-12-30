@@ -651,7 +651,9 @@ export default function App() {
           {report ? (
             <>
               <div className="report-toolbar"><div><b>{report.role || role}</b><small>{report.created_at ? new Date(report.created_at).toLocaleString() : "Interview assessment"}{report.resume_filename ? ` · ${report.resume_filename}` : ""}</small></div><button className="primary download-report-button" onClick={downloadReport}>Download report (PDF) ↓</button></div>
-              {report.candidate_summary && <p className="candidate-summary">{report.candidate_summary}</p>}\n              {report.domain_performance?.length > 0 && (
+              {report.candidate_summary && <p className="candidate-summary">{report.candidate_summary}</p>}\n              <div className="overall-score"><strong>{Number(report.overall_score || 0).toFixed(2)} / 5</strong><span>OVERALL SCORE · {report.answered_primary_questions || 0} ANSWERED OF {report.planned_primary_questions || 0} PLANNED</span><small>Answered-question average: {(report.answered_average_score ?? 0).toFixed(2)} / 5 · Skipped: {report.skipped_primary_questions || 0} · Coverage: {report.coverage_percent ?? 0}%</small></div>
+              <div className="report-stats"><span>Answered <b>{report.answered_primary_questions || 0}/{report.planned_primary_questions || 0}</b></span><span>Skipped <b>{report.skipped_primary_questions || 0}</b></span><span>Unasked <b>{report.unasked_primary_questions || 0}</b></span><span>Coverage <b>{report.coverage_percent ?? 0}%</b></span></div>
+              {!report.assessment_reliable && <p className="evaluation-feedback">Insufficient interview coverage for a reliable assessment. Answer more questions to receive a meaningful overall evaluation.</p>}\n              {report.domain_performance?.length > 0 && (
                 <section className="report-section">
                   <h3>Domain-wise performance</h3>
                   <div className="domain-performance-grid">
@@ -690,10 +692,6 @@ export default function App() {
                   </button>
                 )) : <p className="muted-note">{historyLoading ? "Loading previous interviews…" : "No previous completed interviews found. Refresh history to check again."}</p>}
               </section>
-
-              <div className="overall-score"><strong>{Number(report.overall_score || 0).toFixed(2)} / 5</strong><span>OVERALL SCORE · {report.answered_primary_questions || 0} ANSWERED OF {report.planned_primary_questions || 0} PLANNED</span><small>Answered-question average: {(report.answered_average_score ?? 0).toFixed(2)} / 5 · Skipped: {report.skipped_primary_questions || 0} · Coverage: {report.coverage_percent ?? 0}%</small></div>
-              <div className="report-stats"><span>Answered <b>{report.answered_primary_questions || 0}/{report.planned_primary_questions || 0}</b></span><span>Skipped <b>{report.skipped_primary_questions || 0}</b></span><span>Unasked <b>{report.unasked_primary_questions || 0}</b></span><span>Coverage <b>{report.coverage_percent ?? 0}%</b></span></div>
-              {!report.assessment_reliable && <p className="evaluation-feedback">Insufficient interview coverage for a reliable assessment. Answer more questions to receive a meaningful overall evaluation.</p>}
               {report.evaluations.map((item) => (
                 <article className="evaluation-card" key={item.sequence_number}>
                   <div className="evaluation-heading"><b>Question {item.sequence_number}</b><strong>{Number(item.average_score).toFixed(2)} / 5</strong></div>
