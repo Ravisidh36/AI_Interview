@@ -446,6 +446,30 @@ class InterviewRuntime:
 
         return self._response(interview, "ask_question", question)
 
+    async def explain_current_question(self, db: Session, interview_id: str) -> dict[str, str]:
+        interview = self._get_interview(db, interview_id)
+        if interview.status != InterviewStatus.IN_PROGRESS:
+            raise HTTPException(status_code=409, detail="Interview is not in progress")
+        question = self._get_current_question(db, interview_id)
+        if question is None:
+            raise HTTPException(status_code=409, detail="There is no pending question")
+
+        from app.schemas.interview_turn import QuestionClarificationResponse
+
+        provider = build_llm_provider(self.settings)
+        clarification = await provider.generate_structured(
+            task="clarify_interview_question",
+            system_instruction=(
+                "You are a technical interviewer. Explain the meaning of the current question "
+                "in simpler, neutral language. Do not answer it, provide hints, reveal expected "
+                "solutions, or add new requirements. Preserve the original scope."
+            ),
+            prompt=f"Original interview question:\\n{question.question_text}\\n\\nRephrase what the interviewer is asking in plain, concise language.",
+            schema=QuestionClarificationResponse,
+            temperature=0.2,
+        )
+        return {"explanation": clarification.explanation}
+
     async def submit_answer(
         self,
         db: Session,
