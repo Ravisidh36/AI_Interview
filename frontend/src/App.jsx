@@ -31,6 +31,9 @@ export default function App() {
   const recognitionBaseRef = useRef("");
   const modeRef = useRef("voice");
   const busyRef = useRef(false);
+  const recognitionGenerationRef = useRef(0);
+  const speechGenerationRef = useRef(0);
+  const requestLockRef = useRef(false);
 
   useEffect(() => { answerRef.current = answer; }, [answer]);
   useEffect(() => { modeRef.current = mode; }, [mode]);
@@ -62,32 +65,45 @@ export default function App() {
   const pushTranscript = (speaker, text) =>
     setTranscript((items) => [...items, { speaker, text, id: crypto.randomUUID() }]);
 
+  const cancelSpeech = () => {
+    speechGenerationRef.current += 1;
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  };
+
   const speakQuestion = (text) => {
     if (!("speechSynthesis" in window)) {
       setVoiceStatus("Speech playback is not supported — use Text mode");
       return;
     }
-    window.speechSynthesis.cancel();
+    cancelSpeech();
+    const generation = speechGenerationRef.current;
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate = 0.95;
-    utterance.onstart = () => setVoiceStatus("Interviewer is speaking…");
+    utterance.onstart = () => {
+      if (generation === speechGenerationRef.current) setVoiceStatus("Interviewer is speaking…");
+    };
     utterance.onend = () => {
+      if (generation !== speechGenerationRef.current) return;
       if (modeRef.current === "voice") {
         window.setTimeout(() => {
-          if (modeRef.current === "voice" && !busyRef.current) startListening();
-        }, 300);
+          if (generation === speechGenerationRef.current && modeRef.current === "voice" && !busyRef.current) startListening();
+        }, 250);
       }
     };
-    utterance.onerror = () => setVoiceStatus("Speech playback unavailable");
+    utterance.onerror = () => {
+      if (generation === speechGenerationRef.current) setVoiceStatus("Speech playback unavailable");
+    };
     window.speechSynthesis.speak(utterance);
   };
 
-  const stopListening = () => {
+  const stopListening = (message = "Microphone stopped") => {
     shouldListenRef.current = false;
+    recognitionGenerationRef.current += 1;
     setListening(false);
-    try { recognitionRef.current?.stop(); } catch {}
+    const activeRecognition = recognitionRef.current;
     recognitionRef.current = null;
-    setVoiceStatus("Microphone stopped");
+    try { activeRecognition?.abort(); } catch {}
+    setVoiceStatus(message);
   };
 
   const startListening = () => {
@@ -99,6 +115,7 @@ export default function App() {
     if (recognitionRef.current) return;
     setError("");
     const recognition = new SpeechRecognition();
+    const generation = ++recognitionGenerationRef.current;
     recognition.lang = "en-IN";
     recognition.continuous = true;
     recognition.interimResults = true;
@@ -107,10 +124,14 @@ export default function App() {
     recognitionRef.current = recognition;
 
     recognition.onstart = () => {
+      if (generation !== recognitionGenerationRef.current || recognitionRef.current !== recognition) return;
       setListening(true);
       setVoiceStatus("Listening — speak your answer");
     };
     recognition.onresult = (event) => {
+      // A stopped recognition session can still emit a late result in Chrome.
+      // Ignore it so the previous answer cannot leak into the next question.
+      if (generation !== recognitionGenerationRef.current || recognitionRef.current !== recognition || busyRef.current) return;
       let finalText = "";
       let interimText = "";
       let newlyFinal = "";
@@ -134,6 +155,7 @@ export default function App() {
       else setVoiceStatus("Listening — speak your answer");
     };
     recognition.onerror = (event) => {
+      if (generation !== recognitionGenerationRef.current || recognitionRef.current !== recognition) return;
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
         shouldListenRef.current = false;
         setListening(false);
@@ -144,6 +166,7 @@ export default function App() {
       }
     };
     recognition.onend = () => {
+      if (generation !== recognitionGenerationRef.current || recognitionRef.current !== recognition) return;
       recognitionRef.current = null;
       recognitionBaseRef.current = answerRef.current;
       if (shouldListenRef.current && modeRef.current === "voice" && !busyRef.current) {
@@ -215,6 +238,9 @@ export default function App() {
 
       setSetupStep("Starting your interview…");
       const data = await request(`${API}/api/interviews/${id}/start`, { method: "POST" }, "Could not start interview.");
+      setAnswer("");
+      answerRef.current = "";
+      recognitionBaseRef.current = "";
       setQuestion(data.question);
       setStatus(data.status);
       if (data.question) {
@@ -232,16 +258,14 @@ export default function App() {
 
   const submitAnswer = async () => {
     if (!answer.trim() || busy) return;
+    if (requestLockRef.current) return;
+    requestLockRef.current = true;
+    busyRef.current = true;
     setBusy(true);
     setError("");
     const submitted = canonicalizeTechnicalTerms(answer.trim());
-    setAnswer(submitted);
-    answerRef.current = submitted;
-    stopListening();
-    window.speechSynthesis?.cancel();
-    setAnswer("");
-    answerRef.current = "";
-    recognitionBaseRef.current = "";
+    stopListening("Evaluating your answer…");
+    cancelSpeech();
     try {
       const response = await fetch(`${API}/api/interviews/${interviewId}/answer`, {
         method: "POST",
@@ -250,11 +274,16 @@ export default function App() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Answer submission failed.");
+      // Apply the next turn as one transition. Keep the submitted text visible
+      // while the server evaluates; clear it only after the next question arrives.
+      setAnswer("");
+      answerRef.current = "";
+      recognitionBaseRef.current = "";
       setQuestion(data.question);
       setStatus(data.status);
       if (data.question) {
         pushTranscript("Interviewer", data.question.question_text);
-        if (mode === "voice") speakQuestion(data.question.question_text);
+        if (modeRef.current === "voice") speakQuestion(data.question.question_text);
       } else {
         setVoiceStatus("Interview completed");
         window.speechSynthesis?.cancel();
@@ -263,22 +292,25 @@ export default function App() {
     } catch (err) {
       setAnswer(submitted);
       answerRef.current = submitted;
+      recognitionBaseRef.current = submitted;
       setError(err.message);
+      setVoiceStatus("Answer was not submitted — review and try again");
     } finally {
+      requestLockRef.current = false;
+      busyRef.current = false;
       setBusy(false);
-      if (mode === "voice" && status !== "completed") {
-        // The candidate can resume recognition with the Voice control after hearing the next question.
-      }
     }
   };
 
   const skipQuestion = async () => {
     if (!interviewId.trim() || busy) return;
+    if (requestLockRef.current) return;
+    requestLockRef.current = true;
+    busyRef.current = true;
     setBusy(true);
     setError("");
-    stopListening();
-    window.speechSynthesis?.cancel();
-    setAnswer("");
+    stopListening("Moving to the next question…");
+    cancelSpeech();
     answerRef.current = "";
     recognitionBaseRef.current = "";
     try {
@@ -297,13 +329,15 @@ export default function App() {
     } catch (err) {
       setError(err.message);
     } finally {
+      requestLockRef.current = false;
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const resetForNewInterview = () => {
     stopListening();
-    window.speechSynthesis?.cancel();
+    cancelSpeech();
     setInterviewId("");
     setQuestion(null);
     setAnswer("");
@@ -337,8 +371,9 @@ export default function App() {
 
   useEffect(() => () => {
     shouldListenRef.current = false;
+    recognitionGenerationRef.current += 1;
     try { recognitionRef.current?.abort(); } catch {}
-    window.speechSynthesis?.cancel();
+    cancelSpeech();
   }, []);
 
   return (
@@ -374,7 +409,7 @@ export default function App() {
       )}
 
       {question && status === "in_progress" && (
-        <section className="interview-grid">
+        <section className={busy ? "interview-grid is-transitioning" : "interview-grid"} aria-busy={busy}>
           <div className="panel question-panel">
             <div className="panel-heading"><span className="eyebrow">CURRENT QUESTION</span><span className="sequence">QUESTION {question.sequence_number}</span></div>
             <h2>{question.question_text}</h2>
@@ -397,7 +432,7 @@ export default function App() {
             <div className="transcript">
               {transcript.length === 0 ? <div className="empty">Your conversation will appear here.</div> : transcript.map((item) => <div className="line" key={item.id}><b>{item.speaker}</b><p>{item.text}</p></div>)}
             </div>
-            <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Your spoken answer appears here. You can also type or edit it…" rows={5} />
+            <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder={busy ? "Evaluating your answer…" : "Your spoken answer appears here. You can also type or edit it…"} rows={5} disabled={busy} />
             <div className="answer-actions">
               <span>{answer.length} / 8000</span>
               <div className="answer-buttons">
