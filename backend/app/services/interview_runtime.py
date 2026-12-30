@@ -351,6 +351,48 @@ class InterviewRuntime:
             "ended_early": interview.ended_early,
         }
 
+    @staticmethod
+    def _ensure_minimum_question_plan(interview: Interview, minimum: int = 6) -> None:
+        """Repair short persisted plans so a session cannot end after one question."""
+        planned = list(interview.planned_questions or [])
+        fallback = [
+            ("programming", "Data structures and algorithmic problem solving",
+             "How would you choose an appropriate data structure for a problem? Explain the trade-offs and complexity."),
+            ("backend", "REST API design and error handling",
+             "How would you design a reliable REST API endpoint, including validation, error handling and status codes?"),
+            ("databases", "Database modelling and SQL performance",
+             "How would you model relational data and investigate a slow SQL query?"),
+            ("systems", "Operating systems and concurrency",
+             "Explain a concurrency problem such as a race condition. How would you detect and prevent it?"),
+            ("projects", "Project architecture and technical decisions",
+             "Describe a technical decision in one of your projects that you would make differently today, and why?"),
+            ("programming", "Testing, debugging and code quality",
+             "How do you systematically debug a production issue and ensure the fix does not introduce regressions?"),
+        ]
+        existing = {
+            str(item.get("topic", "")).strip().casefold()
+            for item in planned
+            if isinstance(item, dict)
+        }
+        for domain, topic, question in fallback:
+            if len(planned) >= minimum:
+                break
+            if topic.casefold() in existing:
+                continue
+            planned.append({
+                "sequence": len(planned) + 1,
+                "domain": domain,
+                "topic": topic,
+                "question_type": "primary",
+                "difficulty": "medium",
+                "question": question,
+                "rationale": "Fallback question added to preserve a complete interview when the saved plan is too short.",
+            })
+            existing.add(topic.casefold())
+        if len(planned) != len(interview.planned_questions or []):
+            interview.planned_questions = planned
+            interview.primary_questions_planned = len(planned)
+
     async def start(self, db: Session, interview_id: str) -> dict[str, Any]:
         interview = self._get_interview(db, interview_id)
 
@@ -369,6 +411,11 @@ class InterviewRuntime:
                 status_code=400,
                 detail="Generate the interview plan before starting.",
             )
+
+        # Older or unexpectedly short saved plans caused sessions to finish
+        # after their first answer. Repair the persisted plan before graph entry.
+        self._ensure_minimum_question_plan(interview, minimum=6)
+        db.commit()
 
         state = self._build_state(
             db, interview, profile, action="start"
