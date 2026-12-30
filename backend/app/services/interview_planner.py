@@ -75,6 +75,54 @@ class InterviewPlanner:
                 ),
             })
 
+        # Resume-backed fallback topics ensure a sparse JD analysis does not
+        # accidentally create a one-question interview.
+        seen_topics = {
+            str(item.get("topic", "")).strip().casefold()
+            for item in candidates
+            if item.get("topic")
+        }
+
+        def add_fallback(domain: str, topic: str, priority: int = 1) -> None:
+            clean_topic = str(topic or "").strip()
+            key = clean_topic.casefold()
+            if clean_topic and key not in seen_topics:
+                candidates.append({
+                    "domain": domain,
+                    "topic": clean_topic,
+                    "priority": priority,
+                    "rationale": "Explore a skill or experience explicitly listed in the candidate resume.",
+                })
+                seen_topics.add(key)
+
+        for technology in (getattr(profile, "technologies", None) or []):
+            add_fallback("ai_ml" if any(x in str(technology).casefold() for x in ("langchain", "llm", "rag", "machine learning")) else "programming", str(technology))
+
+        for skill in (getattr(profile, "skills", None) or []):
+            add_fallback("programming", str(skill))
+
+        for project in (getattr(profile, "projects", None) or []):
+            if isinstance(project, dict):
+                project_name = project.get("name") or project.get("title") or project.get("project_name")
+            else:
+                project_name = project
+            add_fallback("projects", str(project_name or ""))
+
+        # Keep a useful minimum interview length even when extraction yields
+        # very little structured resume/JD evidence.
+        generic_topics = [
+            ("programming", "Problem solving and algorithmic reasoning"),
+            ("backend", "API design and error handling"),
+            ("databases", "Database modelling and query performance"),
+            ("systems", "Debugging and performance trade-offs"),
+            ("projects", "Technical decisions and lessons learned"),
+        ]
+        minimum_questions = min(total_questions, 6)
+        for domain, topic in generic_topics:
+            if len(candidates) >= minimum_questions:
+                break
+            add_fallback(domain, topic, priority=0)
+
         # Prioritize higher-value questions.
         candidates.sort(
             key=lambda item: item["priority"],
