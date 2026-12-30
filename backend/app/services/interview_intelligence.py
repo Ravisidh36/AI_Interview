@@ -177,6 +177,25 @@ CANDIDATE ANSWER:
 {_truncate(answer_text, 8000)}
 \"\"\"
 
+Scoring anchors (apply separately to each dimension):
+- 0: no relevant attempt or wholly incorrect.
+- 1: major misconceptions; cannot explain the basic idea.
+- 2: partially correct, but important gaps or unsupported claims.
+- 3: broadly correct fundamentals; limited depth, examples or trade-off reasoning.
+- 4: accurate, clear explanation with relevant detail and a sound example or trade-off.
+- 5: rigorous, precise explanation that handles assumptions, edge cases and trade-offs exceptionally well.
+
+Calibration rules:
+- Score only what the candidate actually said; never infer knowledge from the resume.
+- A concise correct answer can score highly when the question asks for a concise fact.
+- Do not require production-level detail for an entry-level question.
+- A wrong central claim must materially lower correctness and conceptual understanding.
+- Do not reward buzzwords, verbosity, grammar, accent or speaking speed.
+- Use 3 as the baseline for a correct but ordinary answer; reserve 4 and 5 for demonstrated depth.
+- Evidence quotes must be exact substrings of the candidate answer.
+- Off-topic answers must receive scores no higher than 1 in any dimension.
+- Evaluate each dimension independently and explain material deductions.
+
 Evaluate strictly using these dimensions, each scored from 0 to 5:
 - correctness
 - conceptual_understanding
