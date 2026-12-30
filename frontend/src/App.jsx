@@ -2,40 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, PhoneOff, Volume2, Keyboard, Radio, AlertCircle } from "lucide-react";
 
 const API = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 function makeRequestId() {
   return crypto.randomUUID();
-}
-
-function pcm16ToFloat32(buffer) {
-  const input = new Int16Array(buffer);
-  const output = new Float32Array(input.length);
-  for (let i = 0; i < input.length; i++) output[i] = input[i] / 32768;
-  return output;
-}
-
-function resampleFloat32(input, fromRate, toRate) {
-  if (fromRate === toRate) return input;
-  const ratio = fromRate / toRate;
-  const outputLength = Math.max(1, Math.round(input.length / ratio));
-  const output = new Float32Array(outputLength);
-  for (let i = 0; i < outputLength; i++) {
-    const position = i * ratio;
-    const left = Math.floor(position);
-    const right = Math.min(left + 1, input.length - 1);
-    const fraction = position - left;
-    output[i] = input[left] * (1 - fraction) + input[right] * fraction;
-  }
-  return output;
-}
-
-function floatToPcm16(float32) {
-  const output = new Int16Array(float32.length);
-  for (let i = 0; i < float32.length; i++) {
-    const sample = Math.max(-1, Math.min(1, float32[i]));
-    output[i] = sample < 0 ? sample * 32768 : sample * 32767;
-  }
-  return output.buffer;
 }
 
 export default function App() {
@@ -44,144 +14,110 @@ export default function App() {
   const [answer, setAnswer] = useState("");
   const [transcript, setTranscript] = useState([]);
   const [status, setStatus] = useState("idle");
-  const [voiceStatus, setVoiceStatus] = useState("Disconnected");
+  const [voiceStatus, setVoiceStatus] = useState("Voice ready — click Voice to speak");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState("voice");
-  const wsRef = useRef(null);
-  const micRef = useRef(null);
-  const audioContextRef = useRef(null);
-  const processorRef = useRef(null);
-  const sourceRef = useRef(null);
-  const playbackContextRef = useRef(null);
-  const playbackQueueRef = useRef([]);
-  const playingRef = useRef(false);
-  const currentPlayRef = useRef(null);
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef(null);
+  const shouldListenRef = useRef(false);
+  const answerRef = useRef("");
+
+  useEffect(() => { answerRef.current = answer; }, [answer]);
 
   const pushTranscript = (speaker, text) =>
     setTranscript((items) => [...items, { speaker, text, id: crypto.randomUUID() }]);
 
   const speakQuestion = (text) => {
-    const ws = wsRef.current;
-    if (ws?.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "speak", text }));
-    }
-  };
-
-  const playNext = async () => {
-    const ctx = playbackContextRef.current;
-    if (!ctx || playingRef.current || playbackQueueRef.current.length === 0) return;
-    playingRef.current = true;
-    const bytes = playbackQueueRef.current.shift();
-    const samples = pcm16ToFloat32(bytes);
-    const audioBuffer = ctx.createBuffer(1, samples.length, 24000);
-    audioBuffer.copyToChannel(samples, 0);
-    const source = ctx.createBufferSource();
-    source.buffer = audioBuffer;
-    source.connect(ctx.destination);
-    currentPlayRef.current = source;
-    source.onended = () => {
-      playingRef.current = false;
-      currentPlayRef.current = null;
-      playNext();
-    };
-    source.start();
-  };
-
-  const stopPlayback = () => {
-    playbackQueueRef.current = [];
-    if (currentPlayRef.current) {
-      try { currentPlayRef.current.stop(); } catch {}
-      currentPlayRef.current = null;
-    }
-    playingRef.current = false;
-  };
-
-  const stopMic = () => {
-    if (processorRef.current) processorRef.current.disconnect();
-    if (sourceRef.current) sourceRef.current.disconnect();
-    if (micRef.current) micRef.current.getTracks().forEach((track) => track.stop());
-    processorRef.current = null;
-    sourceRef.current = null;
-    micRef.current = null;
-    if (audioContextRef.current) audioContextRef.current.close().catch(() => {});
-    audioContextRef.current = null;
-  };
-
-  const startMic = async () => {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError("Microphone access requires localhost or HTTPS.");
+    if (!("speechSynthesis" in window)) {
+      setVoiceStatus("Speech playback is not supported — use Text mode");
       return;
     }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-      micRef.current = stream;
-      const context = new AudioContext({ sampleRate: 16000 });
-      audioContextRef.current = context;
-      const source = context.createMediaStreamSource(stream);
-      const processor = context.createScriptProcessor(4096, 1, 1);
-      sourceRef.current = source;
-      processorRef.current = processor;
-      processor.onaudioprocess = (event) => {
-        const ws = wsRef.current;
-        if (ws?.readyState !== WebSocket.OPEN) return;
-        const samples16k = resampleFloat32(
-          event.inputBuffer.getChannelData(0),
-          context.sampleRate,
-          16000
-        );
-        const pcm = floatToPcm16(samples16k);
-        ws.send(pcm);
-      };
-      source.connect(processor);
-      processor.connect(context.destination);
-      setVoiceStatus("Microphone active");
-    } catch (err) {
-      setError(err.message || "Could not access microphone.");
-    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = 0.95;
+    utterance.onstart = () => setVoiceStatus("Interviewer is speaking…");
+    utterance.onend = () => {
+      if (shouldListenRef.current) setVoiceStatus("Listening — speak your answer");
+    };
+    utterance.onerror = () => setVoiceStatus("Speech playback unavailable");
+    window.speechSynthesis.speak(utterance);
   };
 
-  const connectVoice = async (id, initialQuestion) => {
-    const scheme = window.location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${scheme}://${window.location.hostname}:8000/api/voice/${id}`);
-    ws.binaryType = "arraybuffer";
-    wsRef.current = ws;
-    ws.onopen = () => setVoiceStatus("Connecting to Gemini Live…");
-    ws.onmessage = async (event) => {
-      if (typeof event.data !== "string") {
-        playbackQueueRef.current.push(event.data);
-        playNext();
-        return;
+  const stopListening = () => {
+    shouldListenRef.current = false;
+    setListening(false);
+    try { recognitionRef.current?.stop(); } catch {}
+    recognitionRef.current = null;
+    setVoiceStatus("Microphone stopped");
+  };
+
+  const startListening = () => {
+    if (!SpeechRecognition) {
+      setError("Speech recognition is not supported in this browser. Please use Google Chrome or Microsoft Edge, or switch to Text mode.");
+      setVoiceStatus("Voice recognition unsupported");
+      return;
+    }
+    if (recognitionRef.current) return;
+    setError("");
+    const recognition = new SpeechRecognition();
+    recognition.lang = "en-IN";
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    shouldListenRef.current = true;
+    recognitionRef.current = recognition;
+
+    recognition.onstart = () => {
+      setListening(true);
+      setVoiceStatus("Listening — speak your answer");
+    };
+    recognition.onresult = (event) => {
+      let finalText = "";
+      let interimText = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const text = event.results[i][0]?.transcript || "";
+        if (event.results[i].isFinal) finalText += text;
+        else interimText += text;
       }
-      const message = JSON.parse(event.data);
-      if (message.type === "ready") {
-        setVoiceStatus("Gemini Live connected");
-        playbackContextRef.current = new AudioContext({ sampleRate: 24000 });
-        await startMic();
-        if (initialQuestion?.question_text) speakQuestion(initialQuestion.question_text);
-      } else if (message.type === "transcript" && message.final && message.text?.trim()) {
-        const spoken = message.text.trim();
-        setAnswer((current) => current ? `${current} ${spoken}` : spoken);
-        pushTranscript("You", spoken);
-      } else if (message.type === "interrupted") {
-        stopPlayback();
-      } else if (message.type === "error") {
-        setError(message.message || "Voice connection failed.");
-        setVoiceStatus("Voice unavailable — text mode is available");
-        stopMic();
-        setMode("text");
+      if (finalText.trim()) {
+        setAnswer((current) => {
+          const next = current ? `${current.trim()} ${finalText.trim()}` : finalText.trim();
+          answerRef.current = next;
+          return next;
+        });
+        pushTranscript("You", finalText.trim());
+      }
+      if (interimText.trim()) setVoiceStatus(`Hearing: ${interimText.trim()}`);
+      else if (finalText.trim()) setVoiceStatus("Listening — speak your answer");
+    };
+    recognition.onerror = (event) => {
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        shouldListenRef.current = false;
+        setListening(false);
+        setVoiceStatus("Microphone permission denied");
+        setError("Allow microphone access for this site in your browser settings, then click Voice again.");
+      } else if (event.error !== "no-speech" && event.error !== "aborted") {
+        setError(`Speech recognition error: ${event.error}`);
       }
     };
-    ws.onerror = () => {
-      setError("Voice connection failed. You can continue in text mode.");
-      setMode("text");
+    recognition.onend = () => {
+      recognitionRef.current = null;
+      if (shouldListenRef.current && mode === "voice" && !busy) {
+        window.setTimeout(() => {
+          if (!shouldListenRef.current || recognitionRef.current) return;
+          try { startListening(); } catch {}
+        }, 250);
+      } else {
+        setListening(false);
+      }
     };
-    ws.onclose = () => {
-      setVoiceStatus("Disconnected");
-      stopMic();
-    };
+    try { recognition.start(); }
+    catch (err) {
+      recognitionRef.current = null;
+      shouldListenRef.current = false;
+      setListening(false);
+      setError(err.message || "Could not start speech recognition.");
+    }
   };
 
   const startInterview = async () => {
@@ -196,7 +132,7 @@ export default function App() {
       setStatus(data.status);
       if (data.question) {
         pushTranscript("Interviewer", data.question.question_text);
-        await connectVoice(interviewId.trim(), data.question);
+        speakQuestion(data.question.question_text);
       }
     } catch (err) {
       setError(err.message);
@@ -210,7 +146,10 @@ export default function App() {
     setBusy(true);
     setError("");
     const submitted = answer.trim();
+    stopListening();
+    window.speechSynthesis?.cancel();
     setAnswer("");
+    answerRef.current = "";
     try {
       const response = await fetch(`${API}/api/interviews/${interviewId}/answer`, {
         method: "POST",
@@ -226,13 +165,17 @@ export default function App() {
         if (mode === "voice") speakQuestion(data.question.question_text);
       } else {
         setVoiceStatus("Interview completed");
-        wsRef.current?.close();
+        window.speechSynthesis?.cancel();
       }
     } catch (err) {
       setAnswer(submitted);
+      answerRef.current = submitted;
       setError(err.message);
     } finally {
       setBusy(false);
+      if (mode === "voice" && status !== "completed") {
+        // The candidate can resume recognition with the Voice control after hearing the next question.
+      }
     }
   };
 
@@ -243,10 +186,8 @@ export default function App() {
       await fetch(`${API}/api/interviews/${interviewId}/end`, { method: "POST" });
       setStatus("completed");
       setQuestion(null);
-      wsRef.current?.send(JSON.stringify({ type: "stop" }));
-      wsRef.current?.close();
-      stopMic();
-      stopPlayback();
+      stopListening();
+      window.speechSynthesis?.cancel();
       setVoiceStatus("Interview ended");
     } catch (err) {
       setError(err.message);
@@ -256,10 +197,9 @@ export default function App() {
   };
 
   useEffect(() => () => {
-    stopMic();
-    stopPlayback();
-    wsRef.current?.close();
-    if (playbackContextRef.current) playbackContextRef.current.close().catch(() => {});
+    shouldListenRef.current = false;
+    try { recognitionRef.current?.abort(); } catch {}
+    window.speechSynthesis?.cancel();
   }, []);
 
   return (
@@ -291,14 +231,16 @@ export default function App() {
             <h2>{question.question_text}</h2>
             <div className="question-meta"><span>{question.domain}</span><span>{question.question_type}</span></div>
             <div className="voice-center">
-              <div className={mode === "voice" ? "orb listening" : "orb"}><div className="orb-core"><Mic size={27} /></div></div>
+              <button className={listening ? "orb listening" : "orb"} onClick={() => listening ? stopListening() : startListening()} aria-label={listening ? "Stop microphone" : "Start microphone"}>
+                <div className="orb-core">{listening ? <MicOff size={27} /> : <Mic size={27} />}</div>
+              </button>
               <strong>{mode === "voice" ? voiceStatus : "Text answer mode"}</strong>
-              <span>{mode === "voice" ? "Speak naturally. Your answer will appear below." : "Type your answer in the box."}</span>
+              <span>{mode === "voice" ? "Click the microphone, then speak. Review your transcript before submitting." : "Type your answer in the box."}</span>
             </div>
             <div className="mode-row">
-              <button className={mode === "voice" ? "mode active" : "mode"} onClick={async () => { setMode("voice"); if (!micRef.current && wsRef.current?.readyState === WebSocket.OPEN) await startMic(); }}><Radio size={16}/> Voice</button>
-              <button className={mode === "text" ? "mode active" : "mode"} onClick={() => { setMode("text"); stopMic(); }}><Keyboard size={16}/> Text</button>
-              <button className="mode interrupt" onClick={() => { stopPlayback(); wsRef.current?.send(JSON.stringify({ type: "interrupt" })); }}><Volume2 size={16}/> Interrupt audio</button>
+              <button className={mode === "voice" ? "mode active" : "mode"} onClick={() => { setMode("voice"); if (!listening) startListening(); }}><Radio size={16}/> Voice</button>
+              <button className={mode === "text" ? "mode active" : "mode"} onClick={() => { setMode("text"); stopListening(); }}><Keyboard size={16}/> Text</button>
+              <button className="mode interrupt" onClick={() => { window.speechSynthesis?.cancel(); setVoiceStatus(listening ? "Listening — speak your answer" : "Speech stopped"); }}><Volume2 size={16}/> Stop audio</button>
             </div>
           </div>
           <div className="panel answer-panel">
@@ -315,7 +257,7 @@ export default function App() {
 
       {status === "completed" && <section className="panel completed"><div className="check">✓</div><h2>Interview completed</h2><p>Your responses have been submitted and evaluated.</p></section>}
       {error && <div className="error"><AlertCircle size={17}/>{error}<button onClick={() => setError("")}>Dismiss</button></div>}
-      <footer><span>ADAPTIVE AI INTERVIEWER</span><span>Powered by Gemini Live · FastAPI · LangGraph</span></footer>
+      <footer><span>ADAPTIVE AI INTERVIEWER</span><span>Browser speech · Gemini · FastAPI · LangGraph</span></footer>
     </main>
   );
 }
