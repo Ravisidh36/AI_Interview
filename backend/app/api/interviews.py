@@ -226,7 +226,7 @@ def generate_interview_plan(
         jd_analysis,
         candidate_match,
         profile,
-        total_questions=12,
+        total_questions=6,
     )
 
     # 4. Persist plan in existing Interview columns
