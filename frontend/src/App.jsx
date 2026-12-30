@@ -168,7 +168,7 @@ export default function App() {
     if (!role.trim()) return setError("Enter the role you're interviewing for.");
     if (jobDescription.trim().length < 10) return setError("Add a job description with at least 10 characters.");
     if (!resumeFile) return setError("Upload your resume (PDF or DOCX).");
-    if (!/\\.(pdf|docx)$/i.test(resumeFile.name)) return setError("Only PDF and DOCX resumes are supported.");
+    if (!/\.(pdf|docx)$/i.test(resumeFile.name)) return setError("Only PDF and DOCX resumes are supported.");
 
     setError("");
     setBusy(true);
