@@ -39,3 +39,6 @@ class InterviewTurnResponse(BaseModel):
     finish_reason: str | None = None
     ended_early: bool = False
     
+
+class QuestionClarificationResponse(BaseModel):
+    explanation: str = Field(min_length=1, max_length=1200)
