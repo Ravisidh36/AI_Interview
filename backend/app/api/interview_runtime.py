@@ -137,6 +137,7 @@ def get_interview_report(
             "scores": evaluation.scores or {},
             "average_score": evaluation.average_score or 0.0,
             "feedback": evaluation.feedback or "",
+            "evidence": evaluation.evidence or [],
             "demonstrated_concepts": evaluation.demonstrated_concepts or [],
             "unclear_concepts": evaluation.unclear_concepts or [],
             "answer_quality": evaluation.answer_quality,
