@@ -11,3 +11,22 @@ button,input,textarea{font:inherit}.shell{max-width:1180px;margin:auto;padding:0
 @media(max-width:800px){.shell{padding:0 16px}.hero{padding:45px 0 34px}.interview-grid{grid-template-columns:1fr}.question-panel,.answer-panel{min-height:unset}.question-panel{padding-bottom:30px}.voice-center{margin:35px 0 28px}footer{gap:12px;flex-direction:column}.transcript{height:200px}}
 
 .question-explanation{margin-top:14px;padding:13px 15px;border:1px solid #c7f36b35;border-radius:10px;background:#c7f36b0a;color:#dce7cb}.question-explanation b{font:11px 'DM Mono';letter-spacing:.8px;color:#c7f36b}.question-explanation p{font-size:13px;line-height:1.55;margin:7px 0 0;color:#c7d0df}.overall-score small{display:block;margin-top:9px;color:#a9b4c9;font-size:11px}.answer-panel textarea{user-select:text;-webkit-user-select:text}
+
+
+.report-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:22px 0 14px;padding:14px 16px;border:1px solid #ffffff18;border-radius:10px;background:#ffffff05;text-align:left}.report-toolbar b{display:block;color:#e9edf7;font-size:13px}.report-toolbar small{display:block;margin-top:5px;color:#9ba8be;font-size:10px}.download-report-button{white-space:nowrap}.candidate-summary{padding:12px 14px;border-left:2px solid #c7f36b;color:#c4ccda!important;text-align:left!important;font-size:12px!important}.report-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin:14px 0}.report-stats span{padding:10px;border-radius:8px;background:#ffffff08;color:#9ba8be;font-size:11px}.report-stats b{display:block;margin-top:5px;color:#edf2fb;font-size:15px}.report-disclaimer{margin:22px auto 8px;color:#8290a8;font-size:10px;text-align:center}.report-actions{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:18px}.report-actions .new-interview-button{margin:0}
+@media print{
+  @page{size:A4;margin:14mm}
+  body{background:#fff!important;color:#111!important}
+  body *{visibility:hidden!important}
+  .report-panel,.report-panel *{visibility:visible!important}
+  .report-panel{position:absolute!important;left:0!important;top:0!important;width:100%!important;max-width:none!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;background:#fff!important;color:#111!important}
+  .report-panel h2,.report-panel p,.report-panel small,.report-panel span,.report-panel b,.report-panel strong{color:#111!important}
+  .report-panel .check,.report-toolbar button,.report-actions,.report-disclaimer{display:none!important}
+  .overall-score,.evaluation-card,.report-toolbar,.report-stats span{background:#fff!important;border:1px solid #bbb!important;break-inside:avoid}
+  .overall-score strong,.evaluation-heading,.score-grid b{color:#111!important}
+  .evaluation-card{margin-top:10px;padding:12px}
+  .score-grid span{background:#f3f3f3!important;color:#333!important}
+  .candidate-summary{border-left:2px solid #444;color:#222!important}
+  .evaluation-card p,.evaluation-card small{color:#222!important}
+}
+@media(max-width:620px){.report-toolbar{align-items:flex-start;flex-direction:column}.download-report-button{width:100%}}
