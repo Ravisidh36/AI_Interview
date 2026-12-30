@@ -311,12 +311,13 @@ export default function App() {
     setError("");
     stopListening("Moving to the next question…");
     cancelSpeech();
-    answerRef.current = "";
-    recognitionBaseRef.current = "";
     try {
       const response = await fetch(`${API}/api/interviews/${interviewId}/skip`, { method: "POST" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not skip question.");
+      setAnswer("");
+      answerRef.current = "";
+      recognitionBaseRef.current = "";
       setQuestion(data.question);
       setStatus(data.status);
       if (data.question) {
@@ -352,10 +353,15 @@ export default function App() {
   };
 
   const endInterview = async () => {
-    if (!interviewId.trim()) return;
+    if (!interviewId.trim() || requestLockRef.current) return;
+    requestLockRef.current = true;
+    busyRef.current = true;
     setBusy(true);
+    stopListening("Ending interview…");
+    cancelSpeech();
     try {
-      await fetch(`${API}/api/interviews/${interviewId}/end`, { method: "POST" });
+      const response = await fetch(`${API}/api/interviews/${interviewId}/end`, { method: "POST" });
+      if (!response.ok) throw new Error("Could not end the interview.");
       setStatus("completed");
       setQuestion(null);
       await loadReport();
@@ -365,6 +371,8 @@ export default function App() {
     } catch (err) {
       setError(err.message);
     } finally {
+      requestLockRef.current = false;
+      busyRef.current = false;
       setBusy(false);
     }
   };
