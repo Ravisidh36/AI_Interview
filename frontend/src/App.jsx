@@ -195,6 +195,10 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    if (status === "completed") loadInterviewHistory();
+  }, [status]);
+
   const pushTranscript = (speaker, text) =>
     setTranscript((items) => [...items, { speaker, text, id: crypto.randomUUID() }]);
 
