@@ -200,6 +200,7 @@ export default function App() {
     setQuestion(null);
     setTranscript([]);
     setAnswer("");
+    setQuestionExplanation("");
     setReport(null);
     try {
       const request = async (url, options = {}, fallback = "Request failed") => {
@@ -344,6 +345,7 @@ export default function App() {
       setAnswer("");
       answerRef.current = "";
       recognitionBaseRef.current = "";
+      setQuestionExplanation("");
       setQuestion(data.question);
       setStatus(data.status);
       if (data.question) {
