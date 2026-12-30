@@ -27,149 +27,149 @@ class InterviewPlanner:
         profile: Any,
         total_questions: int = 6,
     ) -> dict[str, Any]:
+        """Build a balanced plan: role-specific skills plus core SDE competencies."""
+        domains = jd_analysis.get("domains") or {}
+        matched = set(candidate_match.get("matched_skills") or [])
+        missing = set(candidate_match.get("missing_skills") or [])
+        project_evidence = candidate_match.get("project_evidence") or []
+        limit = max(1, min(int(total_questions or 6), 6))
 
-        domains = jd_analysis["domains"]
-        matched = set(candidate_match["matched_skills"])
-        missing = set(candidate_match["missing_skills"])
-
-        domain_focus = {}
-        candidates = []
-
+        domain_focus: dict[str, Any] = {}
+        jd_candidates: list[dict[str, Any]] = []
         for domain, skills in domains.items():
-            domain_matched = [s for s in skills if s in matched]
-            domain_missing = [s for s in skills if s in missing]
-
-            priority = (
-                len(domain_missing) * 2
-                + len(domain_matched)
-            )
-
+            matched_skills = [skill for skill in skills if skill in matched]
+            missing_skills = [skill for skill in skills if skill in missing]
             domain_focus[domain] = {
                 "required_skills": skills,
-                "matched_skills": domain_matched,
-                "missing_skills": domain_missing,
-                "priority": priority,
+                "matched_skills": matched_skills,
+                "missing_skills": missing_skills,
+                "priority": len(missing_skills) * 2 + len(matched_skills),
             }
-
             for skill in skills:
-                candidates.append({
+                jd_candidates.append({
                     "domain": domain,
                     "topic": skill,
-                    "priority": 3 if skill in missing else 2,
+                    "priority": 4 if skill in missing else 3,
                     "rationale": (
-                        "Required JD skill not explicitly demonstrated "
-                        "in the resume."
+                        "Required job skill not explicitly demonstrated in the resume."
                         if skill in missing
-                        else "Verify the candidate's claimed knowledge."
+                        else "Verify the candidate's claimed job-relevant knowledge."
                     ),
+                    "source": "job_description",
                 })
 
-        # Add questions about actual candidate projects.
-        for evidence in candidate_match["project_evidence"]:
-            candidates.append({
-                "domain": "projects",
-                "topic": evidence["project"],
-                "priority": 4,
-                "rationale": (
-                    "Explore practical experience and verify project claims."
-                ),
-            })
-
-        # Resume-backed fallback topics ensure a sparse JD analysis does not
-        # accidentally create a one-question interview.
-        seen_topics = {
-            str(item.get("topic", "")).strip().casefold()
-            for item in candidates
-            if item.get("topic")
-        }
-
-        def add_fallback(domain: str, topic: str, priority: int = 1) -> None:
-            clean_topic = str(topic or "").strip()
-            key = clean_topic.casefold()
-            if clean_topic and key not in seen_topics:
-                candidates.append({
-                    "domain": domain,
-                    "topic": clean_topic,
-                    "priority": priority,
-                    "rationale": "Explore a skill or experience explicitly listed in the candidate resume.",
+        resume_candidates: list[dict[str, Any]] = []
+        for evidence in project_evidence:
+            project = str(evidence.get("project") or "").strip()
+            if project:
+                resume_candidates.append({
+                    "domain": "projects",
+                    "topic": project,
+                    "priority": 5,
+                    "rationale": "Verify project architecture, ownership and engineering decisions.",
+                    "source": "resume",
                 })
-                seen_topics.add(key)
+        for project in (getattr(profile, "projects", None) or []):
+            name = project.get("name") or project.get("title") or project.get("project_name") if isinstance(project, dict) else project
+            if name and str(name).strip():
+                resume_candidates.append({
+                    "domain": "projects",
+                    "topic": str(name).strip(),
+                    "priority": 4,
+                    "rationale": "Verify practical experience described in the resume.",
+                    "source": "resume",
+                })
 
         for technology in (getattr(profile, "technologies", None) or []):
-            add_fallback("ai_ml" if any(x in str(technology).casefold() for x in ("langchain", "llm", "rag", "machine learning")) else "programming", str(technology))
+            domain = "ai_ml" if any(term in str(technology).casefold() for term in ("langchain", "llm", "rag", "machine learning")) else "programming"
+            resume_candidates.append({
+                "domain": domain, "topic": str(technology),
+                "priority": 2, "rationale": "Verify a technology listed on the resume.",
+                "source": "resume",
+            })
 
-        for skill in (getattr(profile, "skills", None) or []):
-            add_fallback("programming", str(skill))
-
-        for project in (getattr(profile, "projects", None) or []):
-            if isinstance(project, dict):
-                project_name = project.get("name") or project.get("title") or project.get("project_name")
-            else:
-                project_name = project
-            add_fallback("projects", str(project_name or ""))
-
-        # Keep a useful minimum interview length even when extraction yields
-        # very little structured resume/JD evidence.
-        generic_topics = [
-            ("programming", "Problem solving and algorithmic reasoning"),
-            ("backend", "API design and error handling"),
-            ("databases", "Database modelling and query performance"),
-            ("systems", "Debugging and performance trade-offs"),
-            ("projects", "Technical decisions and lessons learned"),
+        # Always reserve space for foundational skills. JD-specific skills fill
+        # the remaining slots, so a project-heavy resume cannot crowd out DSA/CS.
+        foundation = [
+            {"domain": "dsa", "topic": "algorithmic problem solving and complexity analysis",
+             "priority": 3, "rationale": "Assess a core software-engineering problem-solving competency.", "source": "foundation"},
+            {"domain": "databases", "topic": "relational database design, joins and indexing",
+             "priority": 2, "rationale": "Assess core database fundamentals used across software roles.", "source": "foundation"},
+            {"domain": "systems", "topic": "operating systems, processes and concurrency",
+             "priority": 2, "rationale": "Assess core computer-science and systems fundamentals.", "source": "foundation"},
+            {"domain": "systems", "topic": "computer networks and HTTP request lifecycle",
+             "priority": 1, "rationale": "Assess networking fundamentals relevant to application engineering.", "source": "foundation"},
+            {"domain": "backend", "topic": "API design, validation and error handling",
+             "priority": 2, "rationale": "Assess practical software engineering and backend design.", "source": "foundation"},
         ]
-        minimum_questions = min(total_questions, 6)
-        for domain, topic in generic_topics:
-            if len(candidates) >= minimum_questions:
+
+        selected: list[dict[str, Any]] = []
+        seen: set[tuple[str, str]] = set()
+
+        def add(item: dict[str, Any]) -> None:
+            key = (str(item["domain"]).casefold(), str(item["topic"]).casefold())
+            if key not in seen and len(selected) < limit:
+                selected.append(item)
+                seen.add(key)
+
+        # First reserve one DSA slot and one broad core-CS slot when possible.
+        for required_domain in ("dsa", "databases", "systems"):
+            candidates = [x for x in jd_candidates if x["domain"] == required_domain]
+            if candidates:
+                add(sorted(candidates, key=lambda x: x["priority"], reverse=True)[0])
+            else:
+                fallback = next((x for x in foundation if x["domain"] == required_domain and (x["domain"], x["topic"]) not in seen), None)
+                if fallback:
+                    add(fallback)
+            if len(selected) >= limit:
                 break
-            add_fallback(domain, topic, priority=0)
 
-        # Prioritize higher-value questions.
-        candidates.sort(
-            key=lambda item: item["priority"],
-            reverse=True,
-        )
+        # Include one resume project when the candidate has project evidence.
+        if len(selected) < limit and resume_candidates:
+            add(sorted(resume_candidates, key=lambda x: x["priority"], reverse=True)[0])
 
-        selected = candidates[:total_questions]
+        # Fill remaining slots with highest-priority JD skills, then resume skills,
+        # then remaining foundation topics. Domain diversity breaks priority ties.
+        remaining_jd = sorted(jd_candidates, key=lambda x: (x["priority"], -sum(1 for y in selected if y["domain"] == x["domain"])), reverse=True)
+        for item in remaining_jd:
+            add(item)
+        for item in sorted(resume_candidates, key=lambda x: x["priority"], reverse=True):
+            add(item)
+        for item in foundation:
+            add(item)
 
         planned_questions = []
-
         for index, item in enumerate(selected, start=1):
-            domain = item["domain"]
-            topic = item["topic"]
-
-            template = DOMAIN_QUESTIONS.get(
-                domain,
-                DOMAIN_QUESTIONS["programming"],
-            )
-
+            domain, topic = item["domain"], item["topic"]
+            template = DOMAIN_QUESTIONS.get(domain, DOMAIN_QUESTIONS["programming"])
             planned_questions.append({
                 "sequence": index,
                 "domain": domain,
                 "topic": topic,
                 "question_type": "primary",
-                "difficulty": (
-                    "medium"
-                    if item["priority"] >= 3
-                    else "easy"
-                ),
+                "difficulty": "medium" if item["priority"] >= 3 else "easy",
                 "question": template.format(topic=topic),
                 "rationale": item["rationale"],
+                "source": item.get("source", "job_description"),
             })
 
-        required_domains = list(domains.keys())
-
-        if any(q["domain"] == "projects" for q in planned_questions):
-            if "projects" not in required_domains:
-                required_domains.append("projects")
+        required_domains = list(dict.fromkeys(q["domain"] for q in planned_questions))
+        for domain, info in domains.items():
+            domain_focus.setdefault(domain, {
+                "required_skills": info, "matched_skills": [],
+                "missing_skills": [], "priority": 0,
+            })
 
         return {
             "required_domains": required_domains,
             "domain_focus": domain_focus,
             "planned_questions": planned_questions,
-            "candidate_topics": list(dict.fromkeys(
-                q["topic"] for q in planned_questions
-            )),
+            "candidate_topics": [q["topic"] for q in planned_questions],
             "primary_questions_planned": len(planned_questions),
+            "competency_coverage": [
+                {"domain": q["domain"], "topic": q["topic"], "rationale": q["rationale"]}
+                for q in planned_questions
+            ],
         }
 
 
