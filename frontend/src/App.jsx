@@ -255,6 +255,7 @@ export default function App() {
       recognitionRef.current = null;
       shouldListenRef.current = false;
       setListening(false);
+      setVoiceStatus("Could not start microphone — click to retry");
       setError(err.message || "Could not start speech recognition.");
     }
   };
@@ -381,6 +382,7 @@ export default function App() {
       setAnswer("");
       answerRef.current = "";
       recognitionBaseRef.current = "";
+      setQuestionExplanation("");
       setQuestion(data.question);
       setStatus(data.status);
       if (data.question) {
