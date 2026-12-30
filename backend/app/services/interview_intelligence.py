@@ -95,7 +95,12 @@ PLANNED QUESTION:
 PREVIOUS CONVERSATION:
 {_format_history(history)}
 
-Generate exactly ONE interview question.
+Generate exactly ONE focused interview question.
+Keep it conversational and suitable for spoken delivery.
+Ask only ONE thing at a time: do not combine a project walkthrough with architecture, implementation details, trade-offs, challenges, and outcomes in the same question.
+Avoid compound questions, multi-part lists, and questions joined by "and".
+Prefer one clear question of no more than 25 words. If deeper exploration is needed, ask follow-up questions after the candidate answers.
+For the opening question, begin with a brief, natural invitation rather than abruptly demanding a detailed technical explanation.
 Make it relevant to the candidate's resume and job description.
 """
 
