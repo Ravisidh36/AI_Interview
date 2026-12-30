@@ -32,7 +32,7 @@ def test_score_is_mean_of_five_rubric_dimensions():
 
 def test_evidence_must_be_an_exact_answer_substring():
     evaluation = make_evaluation(evidence=[
-        EvidenceItem(quote="A hash map stores key value pairs.", supports="Correct definition"),
+        EvidenceItem(quote="A hash map stores key value pairs", supports="Correct definition"),
         EvidenceItem(quote="It is always O(1).", supports="Complexity"),
     ])
     result = validate_evaluation(
