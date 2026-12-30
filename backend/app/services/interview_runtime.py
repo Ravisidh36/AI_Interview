@@ -472,7 +472,7 @@ class InterviewRuntime:
                 "in simpler, neutral language. Do not answer it, provide hints, reveal expected "
                 "solutions, or add new requirements. Preserve the original scope."
             ),
-            prompt=f"Original interview question:\\n{question.question_text}\\n\\nRephrase what the interviewer is asking in plain, concise language.",
+            prompt=f"Original interview question:\n{question.question_text}\n\nRephrase what the interviewer is asking in plain, concise language.",
             schema=QuestionClarificationResponse,
             temperature=0.2,
         )
