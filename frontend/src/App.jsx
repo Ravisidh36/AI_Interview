@@ -43,7 +43,7 @@ export default function App() {
     utterance.rate = 0.95;
     utterance.onstart = () => setVoiceStatus("Interviewer is speaking…");
     utterance.onend = () => {
-      if (modeRef.current === "voice" && status === "in_progress") {
+      if (modeRef.current === "voice") {
         window.setTimeout(() => {
           if (modeRef.current === "voice" && !busyRef.current) startListening();
         }, 300);
