@@ -244,6 +244,7 @@ export default function App() {
       setAnswer("");
       answerRef.current = "";
       recognitionBaseRef.current = "";
+      setQuestionExplanation("");
       setQuestion(data.question);
       setStatus(data.status);
       if (data.question) {
