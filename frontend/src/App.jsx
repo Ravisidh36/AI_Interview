@@ -10,6 +10,10 @@ function makeRequestId() {
 
 export default function App() {
   const [interviewId, setInterviewId] = useState("");
+  const [role, setRole] = useState("Software Engineer");
+  const [jobDescription, setJobDescription] = useState("");
+  const [resumeFile, setResumeFile] = useState(null);
+  const [setupStep, setSetupStep] = useState("");
   const [question, setQuestion] = useState(null);
   const [answer, setAnswer] = useState("");
   const [transcript, setTranscript] = useState([]);
@@ -161,32 +165,66 @@ export default function App() {
   };
 
   const startInterview = async () => {
-    if (!interviewId.trim()) return setError("Enter your interview ID first.");
+    if (!role.trim()) return setError("Enter the role you're interviewing for.");
+    if (jobDescription.trim().length < 10) return setError("Add a job description with at least 10 characters.");
+    if (!resumeFile) return setError("Upload your resume (PDF or DOCX).");
+    if (!/\\.(pdf|docx)$/i.test(resumeFile.name)) return setError("Only PDF and DOCX resumes are supported.");
+
     setError("");
     setBusy(true);
+    setQuestion(null);
+    setTranscript([]);
+    setAnswer("");
+    setReport(null);
     try {
-      const profileResponse = await fetch(`${API}/api/interviews/${interviewId.trim()}/profile`);
-      if (profileResponse.ok) {
-        const profile = await profileResponse.json();
-        const values = [
-          ...(profile.technologies || []),
-          ...(profile.skills || []),
-          ...(profile.projects || []).map((item) => typeof item === "string" ? item : item.name || item.title || ""),
-        ];
-        setTechnicalTerms([...new Set(values.map(String).filter(Boolean))]);
-      }
-      setReport(null);
-      const response = await fetch(`${API}/api/interviews/${interviewId.trim()}/start`, { method: "POST" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "Could not start interview.");
+      const request = async (url, options = {}, fallback = "Request failed") => {
+        const response = await fetch(url, options);
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const detail = typeof data.detail === "string" ? data.detail : fallback;
+          throw new Error(detail || fallback);
+        }
+        return data;
+      };
+
+      setSetupStep("Creating your interview…");
+      const created = await request(`${API}/api/interviews`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: role.trim(), job_description: jobDescription.trim() }),
+      }, "Could not create interview.");
+      const id = created.id;
+      if (!id) throw new Error("The backend created a session but did not return an interview ID.");
+      setInterviewId(id);
+
+      setSetupStep("Reading your resume…");
+      const form = new FormData();
+      form.append("file", resumeFile);
+      await request(`${API}/api/interviews/${id}/resume`, { method: "POST", body: form }, "Resume upload failed.");
+
+      setSetupStep("Building your interview plan…");
+      await request(`${API}/api/interviews/${id}/plan`, { method: "POST" }, "Could not generate interview plan.");
+
+      const profile = await request(`${API}/api/interviews/${id}/profile`);
+      const values = [
+        ...(profile.technologies || []),
+        ...(profile.skills || []),
+        ...(profile.projects || []),
+      ];
+      setTechnicalTerms([...new Set(values.map(String).filter(Boolean))]);
+
+      setSetupStep("Starting your interview…");
+      const data = await request(`${API}/api/interviews/${id}/start`, { method: "POST" }, "Could not start interview.");
       setQuestion(data.question);
       setStatus(data.status);
       if (data.question) {
         pushTranscript("Interviewer", data.question.question_text);
         speakQuestion(data.question.question_text);
       }
+      setSetupStep("");
     } catch (err) {
       setError(err.message);
+      setSetupStep("");
     } finally {
       setBusy(false);
     }
@@ -302,10 +340,20 @@ export default function App() {
 
       {!question && status !== "completed" && (
         <section className="setup panel">
-          <label htmlFor="interviewId">INTERVIEW SESSION ID</label>
-          <input id="interviewId" value={interviewId} onChange={(e) => setInterviewId(e.target.value)} placeholder="Paste your interview ID" />
-          <button className="primary" disabled={busy} onClick={startInterview}>{busy ? "Starting…" : "Start interview"} <span>→</span></button>
-          <small>First create an interview, upload your resume and generate its plan using the existing API.</small>
+          <div className="setup-intro">
+            <span className="eyebrow">LET'S GET YOU READY</span>
+            <h2>Set up your interview</h2>
+            <p>Share the role, job description and resume. We'll build a tailored interview automatically.</p>
+          </div>
+          <label htmlFor="role">TARGET ROLE</label>
+          <input id="role" value={role} onChange={(e) => setRole(e.target.value)} placeholder="e.g. Software Engineer" disabled={busy}/>
+          <label htmlFor="jobDescription">JOB DESCRIPTION</label>
+          <textarea id="jobDescription" className="setup-textarea" value={jobDescription} onChange={(e) => setJobDescription(e.target.value)} placeholder="Paste the job description here. Include required skills such as Python, SQL, React, DSA, etc." rows={5} disabled={busy}/>
+          <label htmlFor="resumeFile">YOUR RESUME (PDF OR DOCX)</label>
+          <input id="resumeFile" className="file-input" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => setResumeFile(e.target.files?.[0] || null)} disabled={busy}/>
+          {resumeFile && <div className="selected-file"><span>{resumeFile.name}</span><small>{(resumeFile.size / 1024).toFixed(0)} KB</small></div>}
+          <button className="primary setup-submit" disabled={busy} onClick={startInterview}>{busy ? (setupStep || "Preparing…") : "Create & start interview"} <span>→</span></button>
+          <small className="setup-note">We'll create the session, process your resume, generate a question plan and start the interview. No Swagger steps or manual session ID required.</small>
         </section>
       )}
 
