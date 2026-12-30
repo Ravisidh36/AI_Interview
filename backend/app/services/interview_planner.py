@@ -101,6 +101,8 @@ class InterviewPlanner:
              "priority": 1, "rationale": "Assess networking fundamentals relevant to application engineering.", "source": "foundation"},
             {"domain": "backend", "topic": "API design, validation and error handling",
              "priority": 2, "rationale": "Assess practical software engineering and backend design.", "source": "foundation"},
+            {"domain": "programming", "topic": "object-oriented programming and language fundamentals",
+             "priority": 1, "rationale": "Assess core programming concepts expected of software engineers.", "source": "foundation"},
         ]
 
         selected: list[dict[str, Any]] = []
