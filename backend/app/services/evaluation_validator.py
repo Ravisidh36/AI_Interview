@@ -83,11 +83,13 @@ def validate_evaluation(
         for field in SCORE_FIELDS
     }
 
+    quality = evaluation.answer_quality
+    if quality == "off_topic":
+        scores = {field: min(value, 1.0) for field, value in scores.items()}
+
     average_score = round(
         sum(scores.values()) / len(SCORE_FIELDS), 2
     )
-
-    quality = evaluation.answer_quality
 
     if quality in {"off_topic", "no_answer"}:
         followup_useful = False
