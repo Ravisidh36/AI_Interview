@@ -121,8 +121,10 @@ export default function App() {
       }
       const stable = [recognitionBaseRef.current, finalText.trim()].filter(Boolean).join(" ").trim();
       const visible = [stable, interimText.trim()].filter(Boolean).join(" ");
-      setAnswer(visible);
-      answerRef.current = stable;
+      const correctedVisible = canonicalizeTechnicalTerms(visible);
+      const correctedStable = canonicalizeTechnicalTerms(stable);
+      setAnswer(correctedVisible);
+      answerRef.current = correctedStable;
       if (newlyFinal.trim()) pushTranscript("You", canonicalizeTechnicalTerms(newlyFinal.trim()));
       if (interimText.trim()) setVoiceStatus(`Hearing: ${interimText.trim()}`);
       else setVoiceStatus("Listening — speak your answer");
