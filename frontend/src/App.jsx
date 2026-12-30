@@ -413,9 +413,11 @@ export default function App() {
       setQuestionExplanation("");
       setQuestion(data.question);
       setStatus(data.status);
+      previousStatusRef.current = data.status;
       if (data.question) {
+        pushTranscript("Interviewer", INTERVIEW_WELCOME);
         pushTranscript("Interviewer", data.question.question_text);
-        speakQuestion(data.question.question_text);
+        speakQuestion(`${INTERVIEW_WELCOME} ${data.question.question_text}`);
       }
       setSetupStep("");
     } catch (err) {
@@ -622,7 +624,7 @@ export default function App() {
           <div className="panel question-panel">
             <div className="panel-heading"><span className="eyebrow">CURRENT QUESTION</span><span className="sequence">QUESTION {question.sequence_number}</span></div>
             <h2>{question.question_text}</h2>
-            <div className="question-meta"><span>{question.domain}</span><span>{question.question_type}</span></div>
+            <div className="question-meta"><span>{question.domain}</span><span>{question.question_type}</span></div>\n            {question.rationale && <p className="question-rationale"><b>Competency focus:</b> {question.rationale}</p>}
             <button className="mode" disabled={busy || clarifying} onClick={explainQuestion}>{clarifying ? "Explaining…" : "Explain question"}</button>
             {questionExplanation && <div className="question-explanation"><b>In simpler words</b><p>{questionExplanation}</p></div>}
             <div className="voice-center">
