@@ -56,3 +56,11 @@ def test_empty_answer_receives_zero_scores():
     assert result["average_score"] == 0
     assert all(score == 0 for score in result["scores"].values())
     assert result["answer_quality"] == "no_answer"
+
+
+def test_off_topic_scores_are_capped_at_one():
+    result = validate_evaluation(
+        make_evaluation(quality="off_topic"), "My favourite food is pizza."
+    )
+    assert result["average_score"] <= 1.0
+    assert all(score <= 1.0 for score in result["scores"].values())
