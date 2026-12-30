@@ -24,6 +24,8 @@ export default function App() {
   const [mode, setMode] = useState("voice");
   const [listening, setListening] = useState(false);
   const [report, setReport] = useState(null);
+  const [questionExplanation, setQuestionExplanation] = useState("");
+  const [clarifying, setClarifying] = useState(false);
   const [technicalTerms, setTechnicalTerms] = useState([]);
   const recognitionRef = useRef(null);
   const shouldListenRef = useRef(false);
@@ -256,6 +258,30 @@ export default function App() {
     }
   };
 
+  const explainQuestion = async () => {
+    if (!interviewId || clarifying || busy) return;
+    setClarifying(true);
+    setQuestionExplanation("");
+    setError("");
+    try {
+      const response = await fetch(`${API}/api/interviews/${interviewId}/clarify`, { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not explain this question.");
+      setQuestionExplanation(data.explanation || "Please focus on the main concept being asked in the question.");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setClarifying(false);
+    }
+  };
+
+  const blockClipboard = (event) => event.preventDefault();
+  const blockClipboardKeys = (event) => {
+    const key = event.key.toLowerCase();
+    if ((event.ctrlKey || event.metaKey) && ["c", "v", "x"].includes(key)) event.preventDefault();
+    if (event.shiftKey && key === "insert") event.preventDefault();
+  };
+
   const submitAnswer = async () => {
     if (!answer.trim() || busy) return;
     if (requestLockRef.current) return;
@@ -422,6 +448,8 @@ export default function App() {
             <div className="panel-heading"><span className="eyebrow">CURRENT QUESTION</span><span className="sequence">QUESTION {question.sequence_number}</span></div>
             <h2>{question.question_text}</h2>
             <div className="question-meta"><span>{question.domain}</span><span>{question.question_type}</span></div>
+            <button className="mode" disabled={busy || clarifying} onClick={explainQuestion}>{clarifying ? "Explaining…" : "Explain question"}</button>
+            {questionExplanation && <div className="question-explanation"><b>In simpler words</b><p>{questionExplanation}</p></div>}
             <div className="voice-center">
               <button className={listening ? "orb listening" : "orb"} onClick={() => listening ? stopListening() : startListening()} aria-label={listening ? "Stop microphone" : "Start microphone"}>
                 <div className="orb-core">{listening ? <MicOff size={27} /> : <Mic size={27} />}</div>
@@ -440,7 +468,7 @@ export default function App() {
             <div className="transcript">
               {transcript.length === 0 ? <div className="empty">Your conversation will appear here.</div> : transcript.map((item) => <div className="line" key={item.id}><b>{item.speaker}</b><p>{item.text}</p></div>)}
             </div>
-            <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder={busy ? "Evaluating your answer…" : "Your spoken answer appears here. You can also type or edit it…"} rows={5} disabled={busy} />
+            <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} onPaste={blockClipboard} onCopy={blockClipboard} onCut={blockClipboard} onContextMenu={blockClipboard} onKeyDown={blockClipboardKeys} onDrop={blockClipboard} placeholder={busy ? "Evaluating your answer…" : "Your spoken answer appears here. You can also type or edit it…"} rows={5} disabled={busy} autoComplete="off" />
             <div className="answer-actions">
               <span>{answer.length} / 8000</span>
               <div className="answer-buttons">
@@ -460,7 +488,8 @@ export default function App() {
           <p>Your responses have been submitted and evaluated.</p>
           {report ? (
             <>
-              <div className="overall-score"><strong>{report.overall_score.toFixed(2)} / 5</strong><span>OVERALL SCORE · {report.evaluated_answers} ANSWERS EVALUATED</span></div>
+              <div className="overall-score"><strong>{report.overall_score.toFixed(2)} / 5</strong><span>OVERALL SCORE · {report.answered_primary_questions || 0} ANSWERED OF {report.planned_primary_questions || 0} PLANNED</span><small>Answered-question average: {(report.answered_average_score ?? 0).toFixed(2)} / 5 · Skipped: {report.skipped_primary_questions || 0} · Coverage: {report.coverage_percent ?? 0}%</small></div>
+              {!report.assessment_reliable && <p className="evaluation-feedback">Insufficient interview coverage for a reliable assessment. Answer more questions to receive a meaningful overall evaluation.</p>}
               {report.evaluations.map((item) => (
                 <article className="evaluation-card" key={item.sequence_number}>
                   <div className="evaluation-heading"><b>Question {item.sequence_number}</b><strong>{Number(item.average_score).toFixed(2)} / 5</strong></div>
