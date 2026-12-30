@@ -141,6 +141,33 @@ def get_interview_report(
             "answer_quality": evaluation.answer_quality,
         })
 
+    domain_buckets = {}
+    for item in evaluations:
+        bucket = domain_buckets.setdefault(item["domain"] or "general", {"total": 0.0, "count": 0})
+        bucket["total"] += float(item["average_score"] or 0)
+        bucket["count"] += 1
+    domain_performance = [
+        {"domain": name, "average_score": round(values["total"] / values["count"], 2), "evaluated_questions": values["count"]}
+        for name, values in sorted(domain_buckets.items())
+    ]
+    improvement_roadmap = []
+    for item in domain_performance:
+        if item["average_score"] < 3.5:
+            concepts = sorted({
+                concept
+                for evaluation in evaluations
+                if (evaluation["domain"] or "general") == item["domain"]
+                for concept in (evaluation["unclear_concepts"] or [])
+            })
+            improvement_roadmap.append({
+                "priority": "High" if item["average_score"] < 2.5 else "Medium",
+                "domain": item["domain"],
+                "current_score": item["average_score"],
+                "focus_topics": concepts[:5],
+                "suggestion": f"Review {item['domain']} fundamentals and practise explaining your approach with concrete examples.",
+            })
+    improvement_roadmap.sort(key=lambda item: (item["priority"] != "High", item["current_score"]))
+
     primary_rows = (
         db.query(Question)
         .filter(Question.session_id == interview_id, Question.question_type == "primary")
@@ -174,6 +201,6 @@ def get_interview_report(
         "coverage_percent": round(coverage, 1),
         "assessment_reliable": coverage >= 60.0,
         "answered_average_score": round(answered_average, 2),
-        "overall_score": round(overall, 2),
+        "overall_score": round(overall, 2),\n        "domain_performance": domain_performance,\n        "improvement_roadmap": improvement_roadmap,
         "evaluations": evaluations,
     }
