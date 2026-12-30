@@ -116,7 +116,7 @@ def get_interview_report(
     )
     answered_primary = sum(1 for q in primary_rows if q.status == "answered")
     skipped_primary = sum(1 for q in primary_rows if q.status == "skipped")
-    planned_primary = max(int(interview.primary_questions_planned or 0), len(primary_rows))
+    planned_primary = min(6, max(int(interview.primary_questions_planned or 0), len(primary_rows)))
     primary_scores = [
         item["average_score"] for item in evaluations
         if any(q.sequence_number == item["sequence_number"] and q.question_type == "primary" for q in primary_rows)
