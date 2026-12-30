@@ -104,12 +104,40 @@ For the opening question, begin with a brief, natural invitation rather than abr
 Make it relevant to the candidate's resume and job description.
 """
 
-        return await agent.generate_structured(
+        generated = await agent.generate_structured(
             task=f"{agent.key}_question_generation",
             prompt=prompt,
             schema=GeneratedQuestion,
-            temperature=0.5,
+            temperature=0.3,
         )
+
+        # Deterministic quality gate: keep the generated question on the planned
+        # competency, reject duplicates and fall back to the authored plan text.
+        question_text = generated.question_text.strip()
+        normalized = " ".join(question_text.casefold().split())
+        previous_questions = {
+            " ".join(str(item.get("message", "")).casefold().split())
+            for item in (history or [])
+            if item.get("speaker") == "interviewer"
+        }
+        topic_terms = {
+            token for token in planned_topic.casefold().replace("-", " ").split()
+            if len(token) >= 4 and token not in {"using", "with", "from", "your", "and", "the"}
+        }
+        question_terms = set(normalized.replace("?", " ").replace(",", " ").split())
+        topic_match = not topic_terms or bool(topic_terms & question_terms)
+        duplicate = normalized in previous_questions
+        invalid_shape = len(question_text) < 12 or len(question_text) > 300 or "?" not in question_text
+        if duplicate or invalid_shape or not topic_match:
+            question_text = planned_question.strip() or (
+                f"Can you explain {planned_topic} and describe a practical example?"
+            )
+            generated.question_text = question_text
+            generated.rationale = (
+                "Used the validated interview-plan question because the generated "
+                "variant did not pass relevance or duplication checks."
+            )
+        return generated
 
     async def evaluate_answer(
         self,
