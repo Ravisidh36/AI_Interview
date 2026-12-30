@@ -67,7 +67,7 @@ class Settings:
 
     max_followups_per_question: int = 1
     max_followups_intro: int = 1
-    max_total_followups: int = 6
+    max_total_followups: int = 1
     max_questions_per_domain: int = 3
 
     cors_origins: list[str] = field(default_factory=list)
