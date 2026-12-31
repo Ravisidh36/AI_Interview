@@ -11,6 +11,7 @@ function errorFromPayload(data, fallback) {
   }
   return fallback;
 }
+// changes done here.
 
 async function request(path, { method = "GET", body, fallback = "Request failed." } = {}) {
   let response;
