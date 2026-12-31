@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 ENV_FILE = BACKEND_ROOT / ".env"
-load_dotenv(ENV_FILE, override=False)
+load_dotenv(ENV_FILE, override=True)
 
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
