@@ -14,7 +14,10 @@ from google.genai import types
 
 class GeminiLiveSession:
     def __init__(self, api_key: str, model: str, voice_name: str = "Puck"):
-        self.client = genai.Client(api_key=api_key)
+        self.client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(api_version="v1beta"),
+        )
         self.model = model
         self.voice_name = voice_name
         self._context: Any = None

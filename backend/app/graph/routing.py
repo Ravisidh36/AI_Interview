@@ -26,6 +26,8 @@ def route_after_evaluation(state: dict[str, Any]) -> str:
     # The primary-question cap must not suppress follow-ups on the final
     # permitted primary question. It is checked when selecting the next primary.
     if time_limit_reached(state):
+        state["finish_reason"] = "time_limit"
+        state["ended_early"] = True
         return "finish"
 
     evaluation = state.get("latest_evaluation") or {}

@@ -28,6 +28,18 @@ from app.llm.factory import build_llm_provider
 from app.services.interview_intelligence import InterviewIntelligence
 
 
+def welcome_message(role: str) -> str:
+    """Return the opening interviewer message for any role."""
+    role_text = (role or "").strip()
+    target = f"the {role_text} role" if role_text else "this role"
+    return (
+        f"Welcome to your interview for {target}. I will ask about your experience, "
+        "your skills and how you would handle real situations from this job. "
+        "Please answer in your own words, and let me know if you would like a "
+        "question repeated."
+    )
+
+
 class InterviewRuntime:
     """Coordinates database persistence and one-turn LangGraph execution."""
 
@@ -139,11 +151,17 @@ class InterviewRuntime:
         # The first persisted question is our durable interview start marker.
         # The ORM currently has no separate started_at column.
         first_question = questions[0] if questions else None
-        started_at = (
-            first_question.created_at.timestamp()
-            if first_question and first_question.created_at
-            else time.time()
-        )
+        if first_question and first_question.created_at:
+            created_at = first_question.created_at
+            # SQLite commonly returns naive datetimes even when the value was
+            # stored as UTC. Treat naive values as UTC rather than local time;
+            # otherwise Windows/IST shifts the timer by 5h30m and ends interviews
+            # immediately after the first answer.
+            if created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=timezone.utc)
+            started_at = created_at.timestamp()
+        else:
+            started_at = time.time()
 
         history = [
             {"speaker": row.speaker, "message": row.message}
@@ -171,9 +189,9 @@ class InterviewRuntime:
             "current_question": self._question_dict(current) if current else {},
             "root_question": root or {},
             "evaluations": [],
-            "max_primary_questions": 10,
-            "max_followups_per_question": self.settings.max_followups_per_question,
-            "max_total_followups": self.settings.max_total_followups,
+            "max_primary_questions": min(6, max(1, int(interview.primary_questions_planned or len(interview.planned_questions or [])))),
+            "max_followups_per_question": min(1, self.settings.max_followups_per_question),
+            "max_total_followups": min(1, self.settings.max_total_followups),
             "max_duration_seconds": 900,
         }
 
@@ -351,6 +369,50 @@ class InterviewRuntime:
             "ended_early": interview.ended_early,
         }
 
+    @staticmethod
+    def _ensure_minimum_question_plan(interview: Interview, minimum: int = 6) -> None:
+        """Repair short persisted plans so a session cannot end after one question."""
+        planned = list(interview.planned_questions or [])
+        role_text = (interview.role or "").strip()
+        target = f"a {role_text}" if role_text else "this role"
+        fallback = [
+            ("role_expectations", f"Your main responsibilities as {target}",
+             f"What are your main responsibilities as {target}, and how do you handle them in a typical week?"),
+            ("role_expectations", "Handling pressure and competing priorities",
+             "Describe a time when you had several urgent tasks at once. How did you decide what to do first?"),
+            ("role_expectations", "Checking work for accuracy and preventing mistakes",
+             "What steps do you take to check your own work and prevent mistakes?"),
+            ("role_expectations", "Working with customers, colleagues and managers",
+             "Tell me about a time you had to resolve a difficult request from a customer or colleague. What did you do?"),
+            ("role_expectations", "Learning from feedback and improving your work",
+             "Tell me about a time you received feedback about your work. What did you change?"),
+            ("role_expectations", "Your most relevant experience for this role",
+             "Which parts of your experience are most relevant to this role, and why?"),
+        ]
+        existing = {
+            str(item.get("topic", "")).strip().casefold()
+            for item in planned
+            if isinstance(item, dict)
+        }
+        for domain, topic, question in fallback:
+            if len(planned) >= minimum:
+                break
+            if topic.casefold() in existing:
+                continue
+            planned.append({
+                "sequence": len(planned) + 1,
+                "domain": domain,
+                "topic": topic,
+                "question_type": "primary",
+                "difficulty": "medium",
+                "question": question,
+                "rationale": "Fallback question added to preserve a complete interview when the saved plan is too short.",
+            })
+            existing.add(topic.casefold())
+        if len(planned) != len(interview.planned_questions or []):
+            interview.planned_questions = planned
+            interview.primary_questions_planned = len(planned)
+
     async def start(self, db: Session, interview_id: str) -> dict[str, Any]:
         interview = self._get_interview(db, interview_id)
 
@@ -370,6 +432,11 @@ class InterviewRuntime:
                 detail="Generate the interview plan before starting.",
             )
 
+        # Older or unexpectedly short saved plans caused sessions to finish
+        # after their first answer. Repair the persisted plan before graph entry.
+        self._ensure_minimum_question_plan(interview, minimum=6)
+        db.commit()
+
         state = self._build_state(
             db, interview, profile, action="start"
         )
@@ -379,6 +446,7 @@ class InterviewRuntime:
         if not question_data:
             interview.status = InterviewStatus.COMPLETED
             interview.ended_early = bool(result.get("ended_early", False))
+            self._add_transcript(db, interview_id, "interviewer", "That brings us to the end of the interview. Thank you for your time and for sharing your experience. Your assessment report is ready. Have a great day!")
             db.commit()
             return self._response(
                 interview,
@@ -386,12 +454,44 @@ class InterviewRuntime:
                 finish_reason=result.get("finish_reason"),
             )
 
+        intro = welcome_message(interview.role)
+        existing_intro = (
+            db.query(Transcript)
+            .filter(Transcript.session_id == interview_id, Transcript.speaker == "interviewer", Transcript.message == intro)
+            .first()
+        )
+        if not existing_intro:
+            self._add_transcript(db, interview_id, "interviewer", intro)
         question = self._persist_question(db, interview, question_data)
         interview.status = InterviewStatus.IN_PROGRESS
         db.commit()
         db.refresh(question)
 
         return self._response(interview, "ask_question", question)
+
+    async def explain_current_question(self, db: Session, interview_id: str) -> dict[str, str]:
+        interview = self._get_interview(db, interview_id)
+        if interview.status != InterviewStatus.IN_PROGRESS:
+            raise HTTPException(status_code=409, detail="Interview is not in progress")
+        question = self._get_current_question(db, interview_id)
+        if question is None:
+            raise HTTPException(status_code=409, detail="There is no pending question")
+
+        from app.schemas.interview_turn import QuestionClarificationResponse
+
+        provider = build_llm_provider(self.settings)
+        clarification = await provider.generate_structured(
+            task="clarify_interview_question",
+            system_instruction=(
+                "You are a technical interviewer. Explain the meaning of the current question "
+                "in simpler, neutral language. Do not answer it, provide hints, reveal expected "
+                "solutions, or add new requirements. Preserve the original scope."
+            ),
+            prompt=f"Original interview question:\n{question.question_text}\n\nRephrase what the interviewer is asking in plain, concise language.",
+            schema=QuestionClarificationResponse,
+            temperature=0.2,
+        )
+        return {"explanation": clarification.explanation}
 
     async def submit_answer(
         self,
@@ -536,6 +636,7 @@ class InterviewRuntime:
         if not next_question:
             interview.status = InterviewStatus.COMPLETED
             interview.ended_early = bool(result.get("ended_early", False))
+            self._add_transcript(db, interview_id, "interviewer", "That brings us to the end of the interview. Thank you for your time and for sharing your experience. Your assessment report is ready. Have a great day!")
 
         db.commit()
 
@@ -563,6 +664,7 @@ class InterviewRuntime:
         self._add_transcript(
             db, interview_id, "system", "Interview ended by candidate."
         )
+        self._add_transcript(db, interview_id, "interviewer", "That brings us to the end of the interview. Thank you for your time and for sharing your experience. Your assessment report is ready. Have a great day!")
         db.commit()
 
         return self._response(

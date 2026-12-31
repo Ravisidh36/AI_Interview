@@ -65,9 +65,9 @@ class Settings:
     max_resume_bytes: int = 5 * 1024 * 1024
     max_answer_chars: int = 8000
 
-    max_followups_per_question: int = 2
+    max_followups_per_question: int = 1
     max_followups_intro: int = 1
-    max_total_followups: int = 6
+    max_total_followups: int = 1
     max_questions_per_domain: int = 3
 
     cors_origins: list[str] = field(default_factory=list)
@@ -125,9 +125,9 @@ def get_settings() -> Settings:
         voice_enabled=_env_bool("VOICE_ENABLED", True),
         max_resume_bytes=_env_int("MAX_RESUME_BYTES", 5 * 1024 * 1024),
         max_answer_chars=_env_int("MAX_ANSWER_CHARS", 8000),
-        max_followups_per_question=_env_int("MAX_FOLLOWUPS_PER_QUESTION", 2),
+        max_followups_per_question=min(1, _env_int("MAX_FOLLOWUPS_PER_QUESTION", 1)),
         max_followups_intro=_env_int("MAX_FOLLOWUPS_INTRO", 1),
-        max_total_followups=_env_int("MAX_TOTAL_FOLLOWUPS", 6),
+        max_total_followups=min(1, _env_int("MAX_TOTAL_FOLLOWUPS", 1)),
         max_questions_per_domain=_env_int("MAX_QUESTIONS_PER_DOMAIN", 3),
         log_level=os.getenv("LOG_LEVEL", "INFO"),
     )
