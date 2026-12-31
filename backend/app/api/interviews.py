@@ -247,14 +247,8 @@ def generate_interview_plan(
             detail="Upload a resume before generating the interview plan.",
         )
 
-    # 1. Analyze job description
-    jd_analysis = jd_analyzer.analyze(interview.job_description)
-
-    if not jd_analysis["domains"]:
-        raise HTTPException(
-            status_code=422,
-            detail="Could not identify supported technical skills in the job description.",
-        )
+    # 1. Analyze job description using the role and its duties (any job family)
+    jd_analysis = jd_analyzer.analyze(interview.job_description, role=interview.role)
 
     # 2. Match candidate against JD
     candidate_match = candidate_matcher.match(
@@ -268,6 +262,7 @@ def generate_interview_plan(
         candidate_match,
         profile,
         total_questions=6,
+        role=interview.role,
     )
 
     # 4. Persist plan in existing Interview columns

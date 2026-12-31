@@ -4,6 +4,18 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+class DomainSkills(BaseModel):
+    domain: str = Field(min_length=1, max_length=40)
+    skills: list[str] = Field(default_factory=list)
+
+
+class JobRequirementAnalysis(BaseModel):
+    required_skills: list[str] = Field(default_factory=list)
+    preferred_skills: list[str] = Field(default_factory=list)
+    responsibilities: list[str] = Field(default_factory=list)
+    domains: list[DomainSkills] = Field(default_factory=list)
+
+
 class GeneratedQuestion(BaseModel):
     question_text: str = Field(min_length=5, max_length=600)
     rationale: str = Field(default="", max_length=300)

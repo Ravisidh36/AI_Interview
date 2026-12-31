@@ -28,6 +28,18 @@ from app.llm.factory import build_llm_provider
 from app.services.interview_intelligence import InterviewIntelligence
 
 
+def welcome_message(role: str) -> str:
+    """Return the opening interviewer message for any role."""
+    role_text = (role or "").strip()
+    target = f"the {role_text} role" if role_text else "this role"
+    return (
+        f"Welcome to your interview for {target}. I will ask about your experience, "
+        "your skills and how you would handle real situations from this job. "
+        "Please answer in your own words, and let me know if you would like a "
+        "question repeated."
+    )
+
+
 class InterviewRuntime:
     """Coordinates database persistence and one-turn LangGraph execution."""
 
@@ -361,19 +373,21 @@ class InterviewRuntime:
     def _ensure_minimum_question_plan(interview: Interview, minimum: int = 6) -> None:
         """Repair short persisted plans so a session cannot end after one question."""
         planned = list(interview.planned_questions or [])
+        role_text = (interview.role or "").strip()
+        target = f"a {role_text}" if role_text else "this role"
         fallback = [
-            ("programming", "Data structures and algorithmic problem solving",
-             "How would you choose an appropriate data structure for a problem? Explain the trade-offs and complexity."),
-            ("backend", "REST API design and error handling",
-             "How would you design a reliable REST API endpoint, including validation, error handling and status codes?"),
-            ("databases", "Database modelling and SQL performance",
-             "How would you model relational data and investigate a slow SQL query?"),
-            ("systems", "Operating systems and concurrency",
-             "Explain a concurrency problem such as a race condition. How would you detect and prevent it?"),
-            ("projects", "Project architecture and technical decisions",
-             "Describe a technical decision in one of your projects that you would make differently today, and why?"),
-            ("programming", "Testing, debugging and code quality",
-             "How do you systematically debug a production issue and ensure the fix does not introduce regressions?"),
+            ("role_expectations", f"Your main responsibilities as {target}",
+             f"What are your main responsibilities as {target}, and how do you handle them in a typical week?"),
+            ("role_expectations", "Handling pressure and competing priorities",
+             "Describe a time when you had several urgent tasks at once. How did you decide what to do first?"),
+            ("role_expectations", "Checking work for accuracy and preventing mistakes",
+             "What steps do you take to check your own work and prevent mistakes?"),
+            ("role_expectations", "Working with customers, colleagues and managers",
+             "Tell me about a time you had to resolve a difficult request from a customer or colleague. What did you do?"),
+            ("role_expectations", "Learning from feedback and improving your work",
+             "Tell me about a time you received feedback about your work. What did you change?"),
+            ("role_expectations", "Your most relevant experience for this role",
+             "Which parts of your experience are most relevant to this role, and why?"),
         ]
         existing = {
             str(item.get("topic", "")).strip().casefold()
@@ -440,13 +454,14 @@ class InterviewRuntime:
                 finish_reason=result.get("finish_reason"),
             )
 
+        intro = welcome_message(interview.role)
         existing_intro = (
             db.query(Transcript)
-            .filter(Transcript.session_id == interview_id, Transcript.speaker == "interviewer", Transcript.message == "Welcome to your technical interview. I will ask about your problem-solving skills, computer-science fundamentals, relevant experience and projects. Please think aloud when useful, and let me know if you need a question repeated.")
+            .filter(Transcript.session_id == interview_id, Transcript.speaker == "interviewer", Transcript.message == intro)
             .first()
         )
         if not existing_intro:
-            self._add_transcript(db, interview_id, "interviewer", "Welcome to your technical interview. I will ask about your problem-solving skills, computer-science fundamentals, relevant experience and projects. Please think aloud when useful, and let me know if you need a question repeated.")
+            self._add_transcript(db, interview_id, "interviewer", intro)
         question = self._persist_question(db, interview, question_data)
         interview.status = InterviewStatus.IN_PROGRESS
         db.commit()
