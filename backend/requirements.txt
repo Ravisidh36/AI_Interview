@@ -22,3 +22,4 @@ pytest-asyncio==1.5.0
 sentence-transformers
 
 docling
+chromadb
