@@ -17,7 +17,10 @@ async function request(path, { method = "GET", body, fallback = "Request failed.
   try {
     response = await fetch(`${API}${path}`, {
       method,
-      headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      headers: {
+        "ngrok-skip-browser-warning": "true",
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
@@ -41,6 +44,7 @@ export function uploadResume(interviewId, file, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API}/api/interviews/${interviewId}/resume`);
+    xhr.setRequestHeader("ngrok-skip-browser-warning", "true");
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && onProgress) {
         onProgress(Math.round((event.loaded / event.total) * 100));
